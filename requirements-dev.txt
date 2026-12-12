@@ -1,0 +1,6 @@
+-r requirements.txt
+pytest==9.2.0
+testcontainers[postgres]==4.15.0
+playwright==1.66.0
+httpx2==2.18.1
+ruff==0.17.7

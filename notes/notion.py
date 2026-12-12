@@ -1,0 +1,146 @@
+import base64
+from urllib.parse import urlsplit
+
+from .remote import request
+from .store import Fatal, Retry, cipher
+
+
+def api(token, method, path, **kwargs):
+    return request(
+        "notion",
+        method,
+        "https://api.notion.com/v1/" + path,
+        headers={"Authorization": "Bearer " + token, "Notion-Version": "2025-09-03"},
+        **kwargs,
+    ).json()
+
+
+def destination(token, parent):
+    try:
+        api(token, "GET", "pages/" + parent)
+        return {"page_id": parent}, "title"
+    except Fatal as exc:
+        if str(exc) not in {"NOTION_404", "NOTION_400"}:
+            raise
+    db = api(token, "GET", "databases/" + parent)
+    source = db["data_sources"][0]["id"]
+    schema = api(token, "GET", "data_sources/" + source)
+    key = next(k for k, v in schema["properties"].items() if v["type"] == "title")
+    return {"data_source_id": source}, key
+
+
+def find_page(token, j):
+    response = api(
+        token,
+        "POST",
+        "search",
+        json={"query": j.id, "filter": {"property": "object", "value": "page"}},
+    )
+    for page in response["results"]:
+        for prop in page["properties"].values():
+            if any(j.id in t["plain_text"] for t in prop.get("title", [])):
+                return page["url"]
+
+
+def rich(text):
+    return [
+        {"type": "text", "text": {"content": text[i : i + 1800]}}
+        for i in range(0, len(text), 1800)
+    ]
+
+
+def block(kind, text):
+    return {"object": "block", "type": kind, kind: {"rich_text": rich(text)}}
+
+
+def upload(token, frame):
+    info = api(
+        token,
+        "POST",
+        "file_uploads",
+        json={
+            "mode": "single_part",
+            "filename": "frame.jpg",
+            "content_type": "image/jpeg",
+        },
+    )
+    file = api(
+        token,
+        "POST",
+        "file_uploads/" + info["id"] + "/send",
+        files={"file": ("frame.jpg", base64.b64decode(frame["jpeg"]), "image/jpeg")},
+    )
+    ts = frame["timestamp_sec"]
+    return {
+        "object": "block",
+        "type": "image",
+        "image": {
+            "type": "file_upload",
+            "file_upload": {"id": file["id"]},
+            "caption": rich(f"{ts // 60}:{ts % 60:02d} · " + frame["caption"]),
+        },
+    }
+
+
+def publish(j, s):
+    token = cipher.decrypt(j.token.encode()).decode()
+    p = j.payload
+    if p.get("creating"):
+        # A previous POST might have succeeded. Never blindly repeat it.
+        url = find_page(token, j)
+        if not url:
+            raise Retry("CHECK_NOTION_BEFORE_REPLAY", 5)
+        count = p["published"]
+    else:
+        parent, key = destination(token, j.parent)
+        blocks = [block("paragraph", "https://www.youtube.com/watch?v=" + j.video_id)]
+        for section in p["sections"]:
+            blocks.append(block("heading_2", section["heading"]))
+            blocks.extend(block("bulleted_list_item", b) for b in section["bullets"])
+        if len(blocks) > 98:
+            combined = "\n\n".join(
+                section["heading"]
+                + "\n"
+                + "\n".join("• " + b for b in section["bullets"])
+                for section in p["sections"]
+            )
+            blocks = [
+                blocks[0],
+                block("heading_2", "Notes"),
+                block("bulleted_list_item", combined),
+            ]
+        count = 0
+        for frame in p["frames"]:
+            if len(blocks) >= 100:
+                j.warn("PAGE_BLOCK_LIMIT", frame["timestamp_sec"])
+                continue
+            try:
+                blocks.append(upload(token, frame))
+            except Fatal as exc:
+                if str(exc) not in {"NOTION_400", "NOTION_413"}:
+                    raise
+                j.warn("FRAME_UPLOAD_FAILED", frame["timestamp_sec"])
+                continue
+            count += 1
+        title = j.video_title[:300] + " · " + j.id
+        body = {
+            "parent": parent,
+            "properties": {key: {"title": rich(title)}},
+            "children": blocks,
+        }
+
+        def mark_intent():
+            j.checkpoint(s, creating=True, published=count)
+
+        try:
+            url = api(token, "POST", "pages", json=body, before_send=mark_intent)["url"]
+        except Retry as exc:
+            if str(exc) in {"NOTION_RATE_LIMIT", "NOTION_NOT_SENT"}:
+                j.checkpoint(s, creating=False)
+            raise
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise Retry("INVALID_PAGE_URL")
+    j.result = dict(
+        notion_page_url=url, frames_requested=p["requested"], frames_published=count
+    )

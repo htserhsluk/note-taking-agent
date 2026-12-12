@@ -1,0 +1,133 @@
+import logging
+import os
+import time
+
+from celery import Celery
+from kombu import Queue
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session as DbSession
+
+from .store import STAGES, Fatal, Job, Retry, Session, engine
+
+celery = Celery("notes", broker=os.environ["BROKER_URL"])
+celery.conf.update(
+    task_acks_late=True,
+    task_reject_on_worker_lost=True,
+    worker_prefetch_multiplier=1,
+    task_ignore_result=True,
+    task_default_queue="stages",
+    task_queues=(Queue("stages", durable=True), Queue("dead", durable=True)),
+    broker_transport_options={"confirm_publish": True},
+    broker_connection_timeout=3,
+)
+limit = max(1, int(os.getenv("MAX_ATTEMPTS", "5")))
+base = float(os.getenv("BACKOFF_SECONDS", "2"))
+cap = float(os.getenv("MAX_BACKOFF", "30"))
+
+
+def perform(j, s):
+    from .media import extract, summarize, transcribe
+    from .notion import publish
+
+    [transcribe, summarize, extract, publish][STAGES.index(j.status) - 1](j, s)
+
+
+def advance(j, s):
+    now = time.time
+    j.retry_at = None
+    try:
+        if j.status != "QUEUED":
+            perform(j, s)
+        if j.status == "PUBLISHING":
+            j.status = "COMPLETED_WITH_WARNINGS" if j.warnings else "COMPLETED"
+        else:
+            j.status = STAGES[STAGES.index(j.status) + 1]
+        j.attempts = 0
+        j.due = now()
+    except Exception as exc:
+        known = isinstance(exc, (Retry, Fatal))
+        code = str(exc) if known else "PROCESSING_ERROR"
+        logging.warning(
+            "job=%s stage=%s code=%s kind=%s", j.id, j.status, code, type(exc).__name__
+        )
+        j.attempts += 1
+        if isinstance(exc, Fatal) or j.attempts >= limit:
+            j.error = {"code": code, "stage": j.status}
+            j.status = "FAILED" if isinstance(exc, Fatal) else "DEAD_LETTERED"
+            j.due = now()
+        else:
+            delay = max(
+                getattr(exc, "delay", 0), min(cap, base * 2 ** (j.attempts - 1))
+            )
+            j.retry_at = j.due = now() + delay
+    if j.status not in STAGES:
+        j.token = ""
+        j.payload = {}
+        j.finished = now()
+        if j.status != "DEAD_LETTERED":
+            j.due = None
+    j.generation += 1
+    s.commit()
+
+
+def run(key, generation):
+    # Session lock spans intermediate commits and dies with the database connection.
+    with engine.connect() as conn, DbSession(conn, expire_on_commit=False) as s:
+        pg = conn.dialect.name == "postgresql"
+        if pg:
+            s.execute(
+                text("select pg_advisory_lock(hashtextextended(:id,0))"), {"id": key}
+            )
+        try:
+            j = s.get(Job, key)
+            if j and j.generation == generation and j.status in STAGES:
+                advance(j, s)
+        finally:
+            s.rollback()
+            if pg:
+                s.execute(
+                    text("select pg_advisory_unlock(hashtextextended(:id,0))"),
+                    {"id": key},
+                )
+                s.commit()
+
+
+@celery.task(name="notes.stage", bind=True)
+def stage(self, key, generation):
+    try:
+        run(key, generation)
+    except Exception as exc:
+        from celery.exceptions import Reject
+
+        raise Reject(type(exc).__name__, requeue=True) from None
+
+
+def dispatch():
+    with Session.begin() as s:
+        j = s.scalar(
+            select(Job)
+            .where(Job.due <= time.time())
+            .order_by(Job.due)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        )
+        if not j:
+            return False
+        if j.status == "DEAD_LETTERED":
+            celery.send_task(
+                "notes.inspect", args=[j.id, j.video_id, j.error], queue="dead"
+            )
+        else:
+            stage.apply_async(args=[j.id, j.generation], queue="stages")
+        j.due = None
+        return True
+
+
+if __name__ == "__main__":
+    while True:
+        try:
+            if not dispatch():
+                time.sleep(0.2)
+        except Exception as exc:
+            logging.error("Outbox unavailable: %s", type(exc).__name__)
+            time.sleep(2)
