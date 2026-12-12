@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Frameleaf</title><link rel="stylesheet" href="popup.css"></head>
+<body>
+<header><span class="logo">▤</span> Frameleaf <button id="settings">Settings</button></header>
+<div id="panel" hidden>
+  <label for="parent">Destination page or database ID</label>
+  <input id="parent" placeholder="Use server default">
+  <button id="save">Save</button>
+  <p>OAuth redirect URL</p><code id="redirect"></code>
+  <button id="disconnect">Disconnect Notion</button>
+</div>
+<div id="notice" role="alert"></div>
+<main>
+<section id="welcome">
+  <svg viewBox="0 0 320 100" aria-hidden="true">
+    <path d="M0 81H320" stroke="#becac1" stroke-dasharray="3 4"/>
+    <g transform="translate(82 21) rotate(-8 50 30)"><rect width="100" height="60" rx="9" fill="#194837"/><path d="M43 19L61 30L43 41Z" fill="#dfffab"/></g>
+    <g transform="translate(164 16) rotate(9 36 37)"><rect width="72" height="76" rx="7" fill="#dfffab" stroke="#194837"/><path d="M14 19H42M14 31H57M14 43H57M14 55H35" stroke="#194837" stroke-width="4"/></g>
+  </svg>
+  <h1>Save the lesson.</h1>
+  <p>Open a YouTube video and click <b>Take Notes</b> in the player. Find your summary and captioned frames here when they’re ready.</p>
+  <button id="connect">Connect Notion</button>
+</section>
+<div class="row"><h2>Recent notes</h2><button id="clear">Clear finished</button></div>
+<div id="list"></div>
+</main>
+<footer id="account"></footer>
+<script src="common.js"></script><script src="popup.js"></script></body></html>

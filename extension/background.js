@@ -1,0 +1,73 @@
+importScripts("config.js","common.js");
+const store = chrome.storage.local;
+const trusted = store.setAccessLevel({accessLevel:"TRUSTED_CONTEXTS"});
+async function request(path, body) {
+  let res;
+  try {
+    res = await fetch(API+path, {
+      method: body ? "POST" : "GET", cache:"no-store",
+      headers: {"Content-Type":"application/json"},
+      body: body && JSON.stringify(body), signal:AbortSignal.timeout(30000)
+    });
+  } catch { throw new Error("Gateway offline. Check your connection."); }
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error?.message || "Request failed.");
+  return data;
+}
+async function authorize(refresh) {
+  let body;
+  if (refresh) body = {refresh_token:refresh};
+  else {
+    const {client_id,redirect_uri} = await request("/oauth/config");
+    const redirect = chrome.identity.getRedirectURL();
+    if (redirect !== redirect_uri) throw new Error("Check the Notion redirect URL in settings.");
+    const state = crypto.randomUUID();
+    const params = new URLSearchParams({client_id, redirect_uri, response_type:"code", owner:"user", state});
+    const href = await chrome.identity.launchWebAuthFlow({
+      interactive:true, url:"https://api.notion.com/v1/oauth/authorize?"+params
+    });
+    body = {code:callback(href,redirect,state)};
+  }
+  const auth = await request("/oauth/token",body);
+  auth.expires = auth.expires_in ? Date.now()+auth.expires_in*1000 : null;
+  await store.set({auth});
+  return auth;
+}
+let pending;
+async function account() {
+  await trusted;
+  const {auth} = await store.get("auth");
+  if (auth && (!auth.expires || auth.expires > Date.now()+60000)) return auth;
+  pending ??= authorize(auth?.refresh_token).finally(()=>{pending=null;});
+  return pending;
+}
+async function handle(msg,sender) {
+  await trusted;
+  if (msg.type === "submit") {
+    if (sender.origin !== "https://www.youtube.com" || !/^[\w-]{11}$/.test(msg.id)) throw new Error("Refresh YouTube.");
+    const auth = await account();
+    const {parent} = await store.get("parent");
+    const job = await request("/jobs",{
+      youtube_url:"https://www.youtube.com/watch?v="+msg.id,
+      notion_token:auth.access_token,notion_parent_id:parent || undefined
+    });
+    await store.set({["job:"+job.job_id]:{...job,created:Date.now()}});
+    return {ok:true};
+  }
+  if (sender.url !== chrome.runtime.getURL("popup.html")) throw new Error("Unsupported action.");
+  if (msg.type==="connect") {await account(); return {ok:true};}
+  if (msg.type==="poll") {
+    const key="job:"+msg.id;
+    const saved=(await store.get(key))[key];
+    if (!saved) return {};
+    const status=await request("/jobs/"+msg.id);
+    const job={...saved,...status};
+    await store.set({[key]:job});
+    return {job};
+  }
+  throw new Error("Unsupported action.");
+}
+chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
+  handle(msg,sender).then(reply).catch(err=>reply({error:err.message}));
+  return true;
+});
