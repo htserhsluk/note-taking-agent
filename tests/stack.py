@@ -1,0 +1,112 @@
+"""Run only against the isolated frameleaf-test Compose project."""
+
+import json
+import subprocess
+import time
+import uuid
+from urllib.request import Request, urlopen
+
+base = "http://127.0.0.1:18000"
+compose = [
+    "docker",
+    "compose",
+    "-p",
+    "frameleaf-test",
+    "-f",
+    "compose.yaml",
+    "-f",
+    "compose.test.yaml",
+]
+
+
+def command(*args):
+    return subprocess.check_output(compose + list(args), text=True).strip()
+
+
+def redis(*args):
+    return command("exec", "-T", "redis", "redis-cli", "--raw", *args)
+
+
+def http(path, payload=None):
+    with urlopen(
+        Request(
+            base + path,
+            data=json.dumps(payload).encode() if payload else None,
+            headers={"Content-Type": "application/json"},
+        ),
+        timeout=10,
+    ) as r:
+        return json.load(r)
+
+
+def submit(name, token="fixture"):
+    return http(
+        "/jobs",
+        {
+            "notion_token": token,
+            "notion_parent_id": str(uuid.uuid4()),
+            "youtube_url": "https://youtu.be/" + name.ljust(11, "0"),
+        },
+    )["job_id"]
+
+
+def wait(fn, timeout=85):
+    start = time.monotonic()
+    while time.monotonic() - start < timeout:
+        value = fn()
+        if value:
+            return value
+        time.sleep(0.4)
+    raise AssertionError("Timed out waiting for " + str(fn))
+
+
+def outcome(key, expected):
+    def terminal():
+        j = http("/jobs/" + key)
+        return j if j["error"] or j["result"] else None
+
+    job = wait(terminal)
+    print(key, job["status"], flush=True)
+    assert job["status"] == expected, job
+    if job["result"]:
+        assert redis("get", "posted:" + key) == "1"
+
+
+if __name__ == "__main__":
+    assert http("/healthz") == {"status": "ok"}
+    redis("del", "limited", "requests")
+    key = submit("kill")
+    wait(lambda: http("/jobs/" + key)["retry_at"])
+    hostname = wait(lambda: redis("get", "locked:" + key))
+    workers = command("ps", "-q", "worker").splitlines()
+    assert len(workers) == 2
+    victim = next(w for w in workers if w.startswith(hostname))
+    subprocess.run(["docker", "kill", victim], check=True)
+    outcome(key, "COMPLETED")
+    command("up", "-d", "--no-deps", "worker")
+    batch = [submit(str(i)) for i in range(6)]
+    edge = [
+        (submit("broken"), "COMPLETED_WITH_WARNINGS"),
+        (submit("private"), "DEAD_LETTERED"),
+        (submit("long"), "FAILED"),
+        (submit("lost", "uncertain"), "COMPLETED"),
+    ]
+    for k in batch:
+        outcome(k, "COMPLETED")
+    for k, status in edge:
+        outcome(k, status)
+    times = list(map(float, redis("lrange", "requests", "0", "-1").splitlines()))
+    assert len(times) >= 10 and min(b - a for a, b in zip(times, times[1:])) > 0.45, (
+        times
+    )
+    queues = command(
+        "exec", "-T", "broker", "rabbitmqctl", "list_queues", "name", "messages_ready"
+    )
+    assert any(
+        row.split()[0] == "dead" and int(row.split()[1]) > 0
+        for row in queues.splitlines()
+        if row.startswith("dead")
+    )
+    print(
+        "Crash recovery, throttling, burst, DLQ, duration, partial success and lost response passed"
+    )

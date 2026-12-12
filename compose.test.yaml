@@ -1,0 +1,14 @@
+services:
+  broker:
+    ports: !reset []
+  gateway:
+    ports: !override ["127.0.0.1:18000:8000"]
+  worker:
+    restart: "no"
+    environment:
+      MAX_ATTEMPTS: "3"
+      BACKOFF_SECONDS: "1"
+      LLM_RPM: "120"
+      NOTION_RPM: "300"
+    volumes: ["./tests/fixture_worker.py:/app/fixture_worker.py:ro"]
+    command: celery -A fixture_worker:celery worker -Q stages -l INFO --concurrency=1 --without-gossip --without-mingle
