@@ -7,12 +7,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
           cache: pip
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '22'
       - run: |
@@ -27,7 +27,7 @@ jobs:
       - run: |
           python tools/setup.py
           docker compose -p frameleaf-test -f compose.yaml -f compose.test.yaml up -d --build
-          curl --retry 20 --retry-connrefused --retry-delay 2 -fsS http://127.0.0.1:18000/healthz
+          curl --retry 20 --retry-all-errors --max-time 8 --retry-delay 2 -fsS http://127.0.0.1:18000/healthz
           python tests/stack.py
       - if: failure()
         run: docker compose -p frameleaf-test -f compose.yaml -f compose.test.yaml logs --tail 50
