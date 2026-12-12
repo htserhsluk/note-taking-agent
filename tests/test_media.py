@@ -35,7 +35,7 @@ def test_duration(seconds):
 def test_chunks():
     cues = [[i, "word " * 400] for i in range(32)]
     parts = media.chunks(cues)
-    assert len(parts) > 1 and sum(parts, []) == cues
+    assert len(parts) > 1 and [cue for part in parts for cue in part] == cues
 
 
 def test_synthesis(monkeypatch):
@@ -76,7 +76,7 @@ def test_real_frame(tmp_path):
         check=True,
     )
     assert media.capture(path, 1).startswith(b"\xff\xd8")
-    with pytest.raises(Exception):
+    with pytest.raises((ValueError, subprocess.CalledProcessError)):
         media.capture(path, 3)
 
 
@@ -247,3 +247,107 @@ def test_caption_clock(monkeypatch, ts, clock):
         image["image"]["caption"][0]["text"]["content"]
         == clock + " · Chart explains growth."
     )
+
+
+def test_same_title_recovery(monkeypatch):
+    j = job()
+    j.payload = {"sections": [], "frames": [], "requested": 0}
+    sent = {}
+
+    def api(token, method, path, **kw):
+        if path == "pages":
+            sent.update(kw["json"])
+            kw["before_send"]()
+            raise Retry("NOTION_NETWORK")
+        if path == "search":
+            assert kw["json"]["query"] == "Demo"
+            return {
+                "results": [
+                    {
+                        "id": k,
+                        "url": "https://notion.so/" + k,
+                        "parent": {"page_id": "page"},
+                    }
+                    for k in ["wrong", "correct"]
+                ]
+            }
+        if path.startswith("blocks/"):
+            return {
+                "results": sent["children"][:1]
+                if "correct" in path
+                else [notion.block("paragraph", "Other")]
+            }
+        return {}
+
+    monkeypatch.setattr(notion, "api", api)
+    with pytest.raises(Retry):
+        notion.publish(j, Session())
+    assert sent["properties"]["title"]["title"] == notion.rich("Demo")
+    notion.publish(j, Session())
+    assert j.result["notion_page_url"].endswith("/correct")
+
+
+def test_hindi_and_hinglish_resume(monkeypatch):
+    j = job()
+    cues = [
+        [i, "सदिश की दिशा और लंबाई बदलती है। Ab matrix multiply karo."]
+        for i in range(1200)
+    ]
+    j.payload = {"cues": cues}
+    parts = media.chunks(cues)
+    assert [cue for part in parts for cue in part] == cues
+    assert all(
+        sum(len(line.encode()) + 24 for _, line in part) <= 12000 for part in parts
+    )
+    seen = []
+
+    def ask(part):
+        seen.append(part[0][0])
+        if len(seen) == 2:
+            raise Retry("LLM_RATE_LIMIT")
+        return {
+            "heading": str(seen[-1]),
+            "bullets": ["Example", "example "],
+            "frames": [],
+        }
+
+    monkeypatch.setattr(media, "ask", ask)
+    with pytest.raises(Retry):
+        media.summarize(j, Session())
+    media.summarize(j, Session())
+    assert seen.count(0) == 1 and seen[1] == seen[2]
+    assert [x["heading"] for x in j.payload["sections"]] == [
+        str(part[0][0]) for part in parts
+    ]
+    assert j.payload["sections"][0]["bullets"] == ["Example"]
+
+
+def test_no_captions_no_speech(monkeypatch):
+    monkeypatch.setattr(media, "fetch", lambda j: {"duration": 1200})
+    monkeypatch.setattr(media, "speech", lambda j: [])
+    with pytest.raises(Fatal, match="NO_SPEECH"):
+        media.transcribe(job(), Session())
+
+
+def test_reject_over_limit_before_audio(monkeypatch):
+    monkeypatch.setattr(media, "fetch", lambda j: {"duration": 1200.01})
+    monkeypatch.setattr(media, "captions", lambda info: pytest.fail("over limit"))
+    with pytest.raises(Fatal, match="TOO_LONG"):
+        media.transcribe(job(), Session())
+
+
+@pytest.mark.parametrize(
+    "bullets,frames",
+    [("Speed", []), (["Speed", 2], []), (["Speed"], {}), (["Speed"], [None])],
+)
+def test_invalid_summary_never_checkpointed(monkeypatch, bullets, frames):
+    j = job()
+    j.payload = {"cues": [[0, "Motion"]]}
+    monkeypatch.setattr(
+        media,
+        "ask",
+        lambda part: {"heading": "Motion", "bullets": bullets, "frames": frames},
+    )
+    with pytest.raises(Retry, match="INVALID_SUMMARY"):
+        media.summarize(j, Session())
+    assert "sections" not in j.payload

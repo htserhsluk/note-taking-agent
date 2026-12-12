@@ -11,7 +11,7 @@ engine = create_engine(
     url,
     pool_pre_ping=True,
     **(
-        dict(poolclass=StaticPool, connect_args={"check_same_thread": False})
+        {"poolclass": StaticPool, "connect_args": {"check_same_thread": False}}
         if url == "sqlite://"
         else {}
     ),
@@ -58,6 +58,6 @@ class Job(Base):
         s.commit()
 
     def warn(self, code, ts):
-        item = dict(code=code, timestamp_sec=ts)
+        item = {"code": code, "timestamp_sec": ts}
         if item not in self.warnings:
             self.warnings = [*self.warnings, item]

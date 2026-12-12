@@ -39,7 +39,8 @@ def request(provider, method, url, before_send=None, **kwargs):
     if before_send:
         before_send()
     try:
-        response = httpx.request(method, url, timeout=100, **kwargs)
+        timeout = float(os.getenv("LLM_TIMEOUT", "100")) if provider == "llm" else 100
+        response = httpx.request(method, url, timeout=timeout, **kwargs)
     except (httpx.ConnectTimeout, httpx.ConnectError, httpx.PoolTimeout):
         raise Retry(provider.upper() + "_NOT_SENT") from None
     except httpx.HTTPError:

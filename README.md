@@ -2,15 +2,42 @@
 
 Turn a YouTube lesson into a Notion page from the Chrome player. Each page includes a source link, section headings, bullet notes and captioned frames cut directly from the video. Videos up to **20 minutes** are supported.
 
-## Run locally
+[Watch the 10-second popup demo](docs/demo.mp4) · [Verification guide](docs/verification.md) · [Deployment](docs/deployment.md)
 
-Install Docker with Compose v2.24.4+ and Python 3.13. Run these commands from the repository root.
+<img src="docs/demo/0.png" alt="Connect Notion in Frameleaf" width="30%"> <img src="docs/demo/3.png" alt="Summarizing one video while another is ready" width="30%"> <img src="docs/demo/6.png" alt="Two completed jobs with links to Notion" width="30%">
 
-1. Run `python tools/setup.py` once. It creates a private `.env` with a random encryption key. Keep the key stable while jobs are pending.
-2. Open `chrome://extensions`, turn on Developer mode and choose **Load unpacked**. Select the `extension` folder. Pin Frameleaf and copy the OAuth redirect URL from its **Settings**.
-3. Create a public OAuth connection in [Notion](https://www.notion.so/profile/integrations). Enable reading and inserting content. Register the exact redirect URL including the trailing slash. Put the client ID, secret and redirect URL in `.env`. Set `NOTION_PARENT_ID` to a page UUID from the page link. Grant access to that page during authorization.
-4. Fill in `LLM_API_KEY` and check the model and rate settings below. Run `docker compose up -d --build`. Check [health](http://127.0.0.1:8000/healthz) and `docker compose ps` for the gateway, relay, broker, database, Redis and two workers. Health checks the infrastructure. Provider credentials are exercised during sign-in and processing.
-5. Click **Connect Notion** in the extension. Open or reload a YouTube watch page and click **Take Notes** in the player. Open the popup to follow each job, including retries and skipped frames. Click **View in Notion** when it finishes.
+The demo captures the actual extension with sample job responses and accelerated timing.
+
+## Run locally for free
+
+Install Python 3.13 and Docker Desktop with Linux containers and Compose 2.30+. Start Docker Desktop for initial setup. Run commands from the repository root. Allow several GB for images and model weights.
+
+1. Run `python tools/setup.py` once to create a private `.env`. Keep the generated encryption key stable while jobs are pending. Skip this step if you already have a configured file.
+2. In Chrome, open `chrome://extensions`, enable Developer mode, choose **Load unpacked** and select the **extension** folder. Pin Frameleaf. Copy the OAuth redirect URL from **Settings**.
+3. Create a private destination page in Notion. Register an [OAuth connection](https://www.notion.so/profile/integrations) for your workspace with **Read content** and **Insert content**. Register the exact redirect URL including its trailing slash. Fill in `NOTION_CLIENT_ID`, `NOTION_CLIENT_SECRET`, `NOTION_REDIRECT_URI` and `NOTION_PARENT_ID` in `.env`. Use the page UUID at the end of its link. Keep the secret on the server.
+4. Double-click **Start Frameleaf.cmd** on Windows or run `python tools/start.py`. The first launch builds the services and downloads Qwen 2.5 3B and Whisper base. Later launches reuse them. NVIDIA acceleration is selected when nvidia-smi detects a GPU. Use `python tools/start.py --cpu` if Docker lacks GPU support. Run `python tools/start.py --rebuild` after updating backend code.
+5. Check [gateway health](http://127.0.0.1:8000/healthz) for database, broker and Redis connectivity. Open Frameleaf, click **Connect Notion**, and grant access only to your destination. Open or refresh a YouTube watch page, click **Take Notes** and follow progress in Frameleaf. **View in Notion** opens the result.
+
+The free profile runs transcription and synthesis locally. Leave the model settings alone. YouTube, Notion and the initial downloads need Internet access. For a hosted provider instead, configure the model variables below and run `docker compose -f compose.yaml up -d --build`. Hosted calls may incur charges.
+
+## How a lecture becomes a page
+
+```mermaid
+flowchart LR
+    C[Chrome extension] -->|submit and poll| G[FastAPI gateway]
+    G --> D[(PostgreSQL jobs)]
+    D --> R[Outbox relay]
+    R --> Q[RabbitMQ]
+    Q --> W[Celery workers × 2]
+    W -->|checkpoints| D
+    W --> P[(Redis rate limits)]
+    W --> Y[YouTube and FFmpeg]
+    W --> M[Ollama and Whisper]
+    W --> N[Notion]
+    R --> L[Dead letters]
+```
+
+The gateway at `http://127.0.0.1:8000` returns immediately after recording a job. Workers use timestamped captions or transcribe the audio, summarize chunks in order, capture real frames and publish one page. The model writes English notes and suggests visuals from transcript cues. It can misinterpret a diagram. Click a caption to check the original video at that time.
 
 ### Environment
 
@@ -19,8 +46,9 @@ Install Docker with Compose v2.24.4+ and Python 3.13. Run these commands from th
 | TOKEN_KEY | Generated by setup. Encrypts pending Notion tokens. |
 | NOTION_CLIENT_ID, NOTION_CLIENT_SECRET, NOTION_REDIRECT_URI | Required for sign-in. Never put the secret in the extension. |
 | NOTION_PARENT_ID | Default page or database UUID. Settings can override it per browser. A database uses its first data source. Without either destination the gateway rejects submission. |
-| LLM_API_KEY, LLM_MODEL | Supply a key. Default model `gpt-4o-mini` must support JSON chat completions. |
+| LLM_API_KEY, LLM_MODEL | Free launcher supplies a local placeholder and `qwen2.5:3b`. Hosted mode needs a key. Default hosted model `gpt-4o-mini` must support JSON chat completions. |
 | LLM_BASE_URL, ASR_MODEL | `https://api.openai.com/v1`, `whisper-1`. Missing captions use the audio transcription endpoint with timestamped verbose JSON. Usage may incur charges. |
+| LLM_TIMEOUT | Model request timeout in seconds. 600 locally and 100 by default for hosted requests. |
 | DATABASE_URL | `postgresql+psycopg://notes:local@db/notes` |
 | BROKER_URL | `amqp://notes:local@broker:5672//` |
 | REDIS_URL | `redis://redis:6379/0` |
@@ -31,7 +59,7 @@ The [gateway](http://127.0.0.1:8000/docs) accepts jobs at `POST /jobs`. Status a
 
 ## Operations
 
-- Scale with `docker compose up -d --scale worker=4`. Stop with `docker compose down`. Named volumes retain the queue and job state.
-- Inspect `dead` in [RabbitMQ](http://127.0.0.1:15672) using the local account `notes` / `local`. Check Notion for the job ID before resubmitting an uncertain write. Terminal jobs discard tokens and intermediate content.
-- Start optional monitoring with `docker compose --profile metrics up -d`. In [Grafana](http://127.0.0.1:3000) Explore, select Frameleaf and query `notes_jobs` or `notes_mean_seconds`. Change the initial local admin password on first use.
+- Scale the free CPU profile with `docker compose -f compose.yaml -f compose.free.yaml up -d --scale worker=4`. Stop with `docker compose -f compose.yaml -f compose.free.yaml down`. For GPU runs add `-f compose.gpu.yaml` before the subcommand. Named volumes retain the queue and job state.
+- Inspect `dead` in [RabbitMQ](http://127.0.0.1:15672) using the local account `notes` / `local`. Check Notion for the video title and source reference before resubmitting an uncertain write. Terminal jobs discard tokens and intermediate content.
+- Start optional monitoring with `docker compose --profile metrics up -d prometheus grafana`. In [Grafana](http://127.0.0.1:3000) Explore, select Frameleaf and query `notes_jobs` or `notes_mean_seconds`. Change the initial local admin password on first use.
 - See [testing and recovery](docs/verification.md) and [deployment](docs/deployment.md) for the isolated crash test, release ZIP and privacy considerations.

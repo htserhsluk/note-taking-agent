@@ -76,21 +76,28 @@ def api(token, method, path, **kwargs):
     if path == "pages":
         kwargs["before_send"]()
         body = kwargs["json"]
-        key = body["properties"]["title"]["title"][0]["text"]["content"].split()[-1]
+        key = body["children"][0]["paragraph"]["rich_text"][-1]["text"][
+            "content"
+        ].split()[-1]
         db.incr("posted:" + key)
         if token == "uncertain":
+            db.set("lost", key)
+            db.set("parent:" + key, body["parent"]["page_id"])
             raise Retry("NOTION_NETWORK")
         return {"url": "https://notion.so/" + key}
     if path == "search":
-        key = kwargs["json"]["query"]
+        key = db.get("lost")
         return {
             "results": [
                 {
+                    "id": key,
                     "url": "https://notion.so/" + key,
-                    "properties": {"title": {"title": [{"plain_text": key}]}},
+                    "parent": {"page_id": db.get("parent:" + key)},
                 }
             ]
         }
+    if path.startswith("blocks/"):
+        return {"results": [notion.block("paragraph", " · " + path.split("/")[1])]}
     return {"id": "fixture"}
 
 

@@ -79,7 +79,7 @@ def submit(body: Submission, response: Response):
             )
         )
     response.headers["Location"] = "/jobs/" + key
-    return dict(job_id=key, status="QUEUED", video_id=vid)
+    return {"job_id": key, "status": "QUEUED", "video_id": vid}
 
 
 def lookup(key, results):
@@ -89,7 +89,12 @@ def lookup(key, results):
             return error("NOT_FOUND", "Job not found.", 404)
         if results and j.status in STAGES:
             return error("IN_PROGRESS", "Still working.", 409)
-        out = dict(status=j.status, warnings=j.warnings, error=j.error, result=j.result)
+        out = {
+            "status": j.status,
+            "warnings": j.warnings,
+            "error": j.error,
+            "result": j.result,
+        }
         if not results:
             out.update(
                 job_id=j.id,
@@ -121,7 +126,7 @@ def health():
         ).ping()
         with celery.connection_for_write() as conn:
             conn.ensure_connection(max_retries=0)
-    except Exception:
+    except Exception:  # noqa: BLE001 - Map all dependency failures to a safe health response.
         return error("UNAVAILABLE", "Check database, broker and Redis.", 503)
     return {"status": "ok"}
 
@@ -174,13 +179,13 @@ def exchange(body: Exchange, response: Response):
     if isinstance(setup, Response):
         return setup
     if body.code:
-        payload = dict(
-            grant_type="authorization_code",
-            code=body.code,
-            redirect_uri=setup["redirect_uri"],
-        )
+        payload = {
+            "grant_type": "authorization_code",
+            "code": body.code,
+            "redirect_uri": setup["redirect_uri"],
+        }
     else:
-        payload = dict(grant_type="refresh_token", refresh_token=body.refresh_token)
+        payload = {"grant_type": "refresh_token", "refresh_token": body.refresh_token}
     try:
         result = remote.request(
             "notion",

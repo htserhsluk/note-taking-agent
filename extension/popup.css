@@ -22,3 +22,19 @@ progress{width:100%;height:8px;accent-color:#24734d}
 .warn{color:#904806}
 footer{padding:12px 20px;color:#53675d;border-top:1px solid #dfe7e0;font-size:12px}
 button:hover,a:hover{opacity:.78}
+
+.logo{display:flex}
+header button{border:1px solid #ffffff52;border-radius:20px;padding:5px 12px}
+header button:hover{background:#ffffff18}
+:focus-visible{outline:3px solid #4186cf;outline-offset:2px}
+article{box-shadow:0 2px 5px #153c3008}
+article strong{display:block;font-size:15px;line-height:1.35}
+.stage{margin-top:10px;display:flex;justify-content:space-between;align-items:center;color:#16613e;font-size:12px;font-weight:650;font-variant-numeric:tabular-nums}
+.stage span:first-child{background:#e6f5e7;padding:4px 9px;border-radius:8px}
+.stage .warn:first-child{background:#fff1d7}
+article[data-state=failed] .stage span:first-child{background:#fbe9e5;color:#952e22}
+progress{display:block;margin:10px 0 2px;border:0;border-radius:8px;overflow:hidden}
+progress::-webkit-progress-bar{background:#e6ede8}
+progress::-webkit-progress-value{background:#28815c;border-radius:8px}
+article a{margin-top:12px;padding:9px}
+footer{background:#eef3ed}

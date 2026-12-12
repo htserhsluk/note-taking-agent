@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from .store import STAGES, Fatal, Job, Retry, Session, engine
 
+logger = logging.getLogger(__name__)
 celery = Celery("notes", broker=os.environ["BROKER_URL"])
 celery.conf.update(
     task_acks_late=True,
@@ -44,10 +45,10 @@ def advance(j, s):
             j.status = STAGES[STAGES.index(j.status) + 1]
         j.attempts = 0
         j.due = now()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - Classify provider failures without logging request data.
         known = isinstance(exc, (Retry, Fatal))
         code = str(exc) if known else "PROCESSING_ERROR"
-        logging.warning(
+        logger.warning(
             "job=%s stage=%s code=%s kind=%s", j.id, j.status, code, type(exc).__name__
         )
         j.attempts += 1
@@ -96,7 +97,7 @@ def run(key, generation):
 def stage(self, key, generation):
     try:
         run(key, generation)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - Requeue uncommitted stages after infrastructure failures.
         from celery.exceptions import Reject
 
         raise Reject(type(exc).__name__, requeue=True) from None
@@ -128,6 +129,6 @@ if __name__ == "__main__":
         try:
             if not dispatch():
                 time.sleep(0.2)
-        except Exception as exc:
-            logging.error("Outbox unavailable: %s", type(exc).__name__)
+        except Exception as exc:  # noqa: BLE001 - Keep the outbox alive during service restarts.
+            logger.error("Outbox unavailable: %s", type(exc).__name__)
             time.sleep(2)

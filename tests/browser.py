@@ -75,7 +75,76 @@ with (
         assert calls[-1].endswith(key)
     popup.get_by_text("View in Notion", exact=False).nth(1).wait_for(timeout=8000)
     assert popup.get_by_text("Done with warnings").count() == 2
+    first = popup.locator("article a").first
+    first.focus()
+    popup.evaluate("render()")
+    assert first.evaluate("link => link === document.activeElement"), (
+        "polling stole focus"
+    )
     popup.locator("#clear").click()
     popup.locator("article").first.wait_for(state="detached")
+    popup.add_init_script("window.setTimeout=()=>0")
+    popup.reload()
+    popup.evaluate("""chrome.storage.local.set({'job:3':{job_id:'3',video_id:'abcdefghijk',
+        video_title:'Matrices and transformations', status:'SUMMARIZING', progress:35}})""")
+    popup.evaluate("render()")
+    assert "35%" in popup.locator("article").inner_text()
+    assert (
+        popup.locator("article progress").get_attribute("aria-valuetext")
+        == "Summarizing"
+    )
+    if os.getenv("CAPTURE_DEMO"):
+        out = extension.parent / "docs" / "demo"
+        out.mkdir(exist_ok=True)
+        popup.set_viewport_size({"width": 370, "height": 520})
+        popup.evaluate("chrome.storage.local.clear()")
+        popup.evaluate("render()")
+        popup.screenshot(path=out / "0.png")
+        for number, (status, progress) in enumerate(
+            zip(
+                [
+                    "QUEUED",
+                    "TRANSCRIBING",
+                    "SUMMARIZING",
+                    "EXTRACTING_FRAMES",
+                    "PUBLISHING",
+                    "COMPLETED",
+                ],
+                [0, 10, 35, 68, 88, 100],
+            ),
+            1,
+        ):
+            current = {
+                "job_id": "1",
+                "created": 2,
+                "video_title": "Linear transformations and matrices",
+                "status": status,
+                "progress": progress,
+                "warnings": [],
+            }
+            if status == "COMPLETED":
+                current["result"] = {
+                    "frames_requested": 8,
+                    "frames_published": 8,
+                    "notion_page_url": "https://notion.so/test",
+                }
+            previous = {
+                "job_id": "2",
+                "created": 1,
+                "video_title": "The geometry of dot products",
+                "status": "COMPLETED",
+                "warnings": [],
+                "result": {
+                    "frames_requested": 3,
+                    "frames_published": 3,
+                    "notion_page_url": "https://notion.so/test",
+                },
+            }
+            popup.evaluate(
+                "data=>chrome.storage.local.set(data)",
+                {"auth": {"access_token": "test"}, "job:1": current, "job:2": previous},
+            )
+            popup.evaluate("render()")
+            popup.screenshot(path=out / f"{number}.png")
     ctx.close()
     print("Chromium extension smoke test passed")

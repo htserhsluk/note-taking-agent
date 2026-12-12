@@ -32,7 +32,7 @@ A PostgreSQL row stores job state and a due time for dispatch. The relay locks d
 
 Redis grants one shared slot per provider at a time. HTTP 429 and transient failures schedule another attempt without holding a worker during backoff. Completed chunks survive retries. A frame that cannot be extracted produces a warning. No substitute image is generated.
 
-Page creation sends the assembled blocks in one request. Before dispatch, the worker records intent and includes the job ID in the page title. A lost response triggers a search for that ID. A confirmed pre-connection failure or explicit 429 permits a fresh attempt. A crash between recording intent and sending the request, delayed indexing or a renamed page can leave the outcome uncertain. The worker routes unresolved cases to manual inspection instead of risking a duplicate. Detached uploads can expire. Keep page titles intact while processing.
+Page creation sends the assembled blocks in one request. Before dispatch, the worker records intent and adds the first 16 hex digits of the SHA-256 hash of the job ID beside the source link. A lost response triggers a title search and a check of the destination and reference in the first block. The search scans up to three pages of results. Earlier jobs still use the original job ID suffix. A confirmed pre-connection failure or explicit 429 permits a fresh attempt. A crash between recording intent and sending the request, delayed indexing or a renamed page can leave the outcome uncertain. The worker routes unresolved cases to manual inspection instead of risking a duplicate. Detached uploads can expire. Keep page titles and source lines intact while processing.
 
 ## Live acceptance
 
@@ -42,3 +42,19 @@ Page creation sends the assembled blocks in one request. Before dispatch, the wo
 4. Try a private video and inspect the dead queue after the retry budget. Use the isolated stack test for deterministic throttling and crash injection.
 
 Provider availability, regional access, model quality and real latency need separate live checks.
+
+## Release acceptance matrix
+
+| Area | How to verify | Expected outcome |
+| --- | --- | --- |
+| Chrome and OAuth | tests/browser.py, tests/client.test.js, tests/test_oauth.py | Navigate between lectures, preserve sign-in, keep finished links focused during polling, show progress, retries and warnings |
+| Gateway and storage | tests/test_jobs.py, tests/test_postgres.py | 202 and Location, 4xx validation, stable polling, 404 unknown, 409 pending results, serialized delivery and encrypted pending credentials |
+| Transcript and synthesis | tests/test_media.py | Accept 1,200 seconds, reject longer before audio, fall back on missing captions, retain Hindi and Hinglish cue order across interrupted chunks |
+| Images and publishing | tests/test_media.py | Seek actual JPEG frames, reject bad times and missing captions, preserve fractional timestamps and reconcile same-title pages |
+| Worker pool | tests/stack.py | Two independent workers, late acknowledgement, worker kill and redelivery, paced burst, all frames missing, lost response and bounded dead letters |
+| Startup | tests/test_start.py and launcher | Keep existing settings, support CPU or GPU and wait for the gateway |
+| Delivery | python tools/package.py | Manifest at ZIP root, no server configuration secrets or reference documents |
+
+Deterministic fixtures establish boundary behavior and recovery. Assess the quality of translations, the match between captions and visuals, and near-limit latency separately on real content. The 20-minute limit applies to source duration, not wall time.
+
+To regenerate the sample screenshots, set `CAPTURE_DEMO=1` and run `python tests/browser.py`. Encode the sequence with `ffmpeg -framerate 2/3 -i docs/demo/%d.png -vf fps=24,format=yuv420p -c:v libx264 -crf 15 -movflags +faststart docs/demo.mp4`.

@@ -1,9 +1,12 @@
+import hashlib
+
 """Run only against the isolated frameleaf-test Compose project."""
 
 import json
 import subprocess
 import time
 import uuid
+from itertools import pairwise
 from urllib.request import Request, urlopen
 
 base = "http://127.0.0.1:18000"
@@ -69,7 +72,10 @@ def outcome(key, expected):
     print(key, job["status"], flush=True)
     assert job["status"] == expected, job
     if job["result"]:
-        assert redis("get", "posted:" + key) == "1"
+        assert (
+            redis("get", "posted:" + hashlib.sha256(key.encode()).hexdigest()[:16])
+            == "1"
+        )
 
 
 if __name__ == "__main__":
@@ -96,9 +102,7 @@ if __name__ == "__main__":
     for k, status in edge:
         outcome(k, status)
     times = list(map(float, redis("lrange", "requests", "0", "-1").splitlines()))
-    assert len(times) >= 10 and min(b - a for a, b in zip(times, times[1:])) > 0.45, (
-        times
-    )
+    assert len(times) >= 10 and min(b - a for a, b in pairwise(times)) > 0.45, times
     queues = command(
         "exec", "-T", "broker", "rabbitmqctl", "list_queues", "name", "messages_ready"
     )

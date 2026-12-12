@@ -11,5 +11,5 @@ with (root / ".env").open("x", encoding="utf-8") as out:
         (root / ".env.example").read_text().replace("TOKEN_KEY=", "TOKEN_KEY=" + key)
     )
 print(
-    "Created .env. Fill in the model and Notion credentials before starting the live stack."
+    "Created .env. Fill in the Notion credentials (and model key for hosted use) before starting the live stack."
 )

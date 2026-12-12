@@ -14,7 +14,10 @@ function add(parent,tag,text) {
 function card(job) {
   const item=document.createElement("article");
   add(item,"strong",job.video_title || "YouTube · "+job.video_id);
-  const status=add(item,"p",label(job));
+  const row=add(item,"div","");
+  row.className="stage";
+  const status=add(row,"span",label(job));
+  item.dataset.state=job.error ? "failed" : job.result ? "done" : "active";
   if(job.error || job.warnings?.length) status.className="warn";
   if(job.error && job.status==="DEAD_LETTERED")
     add(item,"p",problems[job.error.code] || "Check the video and service settings before retrying.");
@@ -27,10 +30,12 @@ function card(job) {
     link.target="_blank";
     link.rel="noopener noreferrer";
   } else if(!job.error) {
+    add(row,"span",(job.progress || 0)+"%");
     const bar=add(item,"progress","");
     bar.max=100;
     bar.value=job.progress || 0;
     bar.setAttribute("aria-label","Job progress");
+    bar.setAttribute("aria-valuetext",label(job));
   }
   return item;
 }
@@ -41,7 +46,25 @@ async function render(){
   el("connect").hidden=!!data.auth;
   el("account").textContent=data.auth?"● Connected to Notion":"Notion disconnected";
   el("clear").hidden=!jobs.some(j=>j.result||j.error);
-  el("list").replaceChildren(...jobs.map(card));
+  // Keep unchanged links focused even while other lectures progress.
+  const list=el("list");
+  const existing=new Map([...list.children].map(node=>[node.dataset.id,node]));
+  jobs.forEach((job,index)=>{
+    const id=job.job_id;
+    const signature=JSON.stringify([job,label(job)]);
+    let node=existing.get(id);
+    existing.delete(id);
+    if (node?.dataset.signature !== signature) {
+      const next=card(job);
+      next.dataset.id=id;
+      next.dataset.signature=signature;
+      node?.replaceWith(next);
+      node=next;
+    }
+    if (list.children[index]!==node) list.insertBefore(node,list.children[index] || null);
+  });
+  for (const node of existing.values()) node.remove();
+  el("recent").hidden=!jobs.length;
   return jobs;
 }
 function notify(e){el("notice").textContent=e.message;}

@@ -1,4 +1,5 @@
 import base64
+import hashlib
 from urllib.parse import urlsplit
 
 from .remote import request
@@ -29,17 +30,40 @@ def destination(token, parent):
     return {"data_source_id": source}, key
 
 
+def reference(key):
+    return hashlib.sha256(key.encode()).hexdigest()[:16]
+
+
 def find_page(token, j):
-    response = api(
-        token,
-        "POST",
-        "search",
-        json={"query": j.id, "filter": {"property": "object", "value": "page"}},
-    )
-    for page in response["results"]:
-        for prop in page["properties"].values():
-            if any(j.id in t["plain_text"] for t in prop.get("title", [])):
-                return page["url"]
+    # Older pending writes included the job ID in their title.
+    marker = j.payload.get("reference")
+    query = j.video_title[:300] if marker else j.id
+    params = {
+        "query": query,
+        "filter": {"property": "object", "value": "page"},
+        "sort": {"direction": "descending", "timestamp": "last_edited_time"},
+    }
+    for _ in range(3):
+        response = api(token, "POST", "search", json=params)
+        for page in response["results"]:
+            if not marker:
+                for prop in page["properties"].values():
+                    if any(j.id in t["plain_text"] for t in prop.get("title", [])):
+                        return page["url"]
+                continue
+            parent = page.get("parent", {})
+            if j.parent.replace("-", "") not in [
+                str(v).replace("-", "") for v in parent.values()
+            ]:
+                continue
+            data = api(token, "GET", "blocks/" + page["id"] + "/children?page_size=1")
+            for block_data in data["results"]:
+                for part in block_data.get("paragraph", {}).get("rich_text", []):
+                    if part.get("text", {}).get("content") == " · " + marker:
+                        return page["url"]
+        if not response.get("has_more"):
+            break
+        params["start_cursor"] = response["next_cursor"]
 
 
 def rich(text):
@@ -94,7 +118,14 @@ def publish(j, s):
         count = p["published"]
     else:
         parent, key = destination(token, j.parent)
-        blocks = [block("paragraph", "https://www.youtube.com/watch?v=" + j.video_id)]
+        marker = reference(j.id)
+        source = block("paragraph", "Watch on YouTube")
+        line = source["paragraph"]["rich_text"]
+        line[0]["text"]["link"] = {
+            "url": "https://www.youtube.com/watch?v=" + j.video_id
+        }
+        line.extend(rich(" · " + marker))
+        blocks = [source]
         for section in p["sections"]:
             blocks.append(block("heading_2", section["heading"]))
             blocks.extend(block("bulleted_list_item", b) for b in section["bullets"])
@@ -116,14 +147,21 @@ def publish(j, s):
                 j.warn("PAGE_BLOCK_LIMIT", frame["timestamp_sec"])
                 continue
             try:
-                blocks.append(upload(token, frame))
+                image = upload(token, frame)
+                image["image"]["caption"][0]["text"]["link"] = {
+                    "url": line[0]["text"]["link"]["url"]
+                    + "&t="
+                    + str(int(frame["timestamp_sec"]))
+                    + "s"
+                }
+                blocks.append(image)
             except Fatal as exc:
                 if str(exc) not in {"NOTION_400", "NOTION_413"}:
                     raise
                 j.warn("FRAME_UPLOAD_FAILED", frame["timestamp_sec"])
                 continue
             count += 1
-        title = j.video_title[:300] + " · " + j.id
+        title = j.video_title[:300]
         body = {
             "parent": parent,
             "properties": {key: {"title": rich(title)}},
@@ -131,7 +169,7 @@ def publish(j, s):
         }
 
         def mark_intent():
-            j.checkpoint(s, creating=True, published=count)
+            j.checkpoint(s, creating=True, published=count, reference=marker)
 
         try:
             url = api(token, "POST", "pages", json=body, before_send=mark_intent)["url"]
@@ -142,6 +180,8 @@ def publish(j, s):
     parsed = urlsplit(url)
     if parsed.scheme != "https" or not parsed.hostname:
         raise Retry("INVALID_PAGE_URL")
-    j.result = dict(
-        notion_page_url=url, frames_requested=p["requested"], frames_published=count
-    )
+    j.result = {
+        "notion_page_url": url,
+        "frames_requested": p["requested"],
+        "frames_published": count,
+    }
