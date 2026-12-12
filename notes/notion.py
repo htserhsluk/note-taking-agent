@@ -70,14 +70,15 @@ def upload(token, frame):
         "file_uploads/" + info["id"] + "/send",
         files={"file": ("frame.jpg", base64.b64decode(frame["jpeg"]), "image/jpeg")},
     )
-    ts = frame["timestamp_sec"]
+    minutes, seconds = divmod(round(frame["timestamp_sec"], 6), 60)
+    clock = f"{int(minutes)}:{seconds:09.6f}".rstrip("0").rstrip(".")
     return {
         "object": "block",
         "type": "image",
         "image": {
             "type": "file_upload",
             "file_upload": {"id": file["id"]},
-            "caption": rich(f"{ts // 60}:{ts % 60:02d} · " + frame["caption"]),
+            "caption": rich(f"{clock} · " + frame["caption"]),
         },
     }
 

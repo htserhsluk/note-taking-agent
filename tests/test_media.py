@@ -211,3 +211,39 @@ def test_pre_send(monkeypatch):
     assert not j.payload["creating"]
     notion.publish(j, Session())
     assert len(calls) == 2
+
+
+def test_fractional_frame_times(monkeypatch):
+    j = job()
+    j.payload = {"cues": [[126.56, "The grid rotates."]]}
+    monkeypatch.setattr(
+        media,
+        "ask",
+        lambda part: {
+            "heading": "Rotation",
+            "bullets": ["The axes rotate."],
+            "frames": [
+                {"timestamp_sec": ts, "caption": "The grid illustrates rotation."}
+                for ts in [126.56, True, float("nan"), float("inf"), -0.1, 1200.01]
+            ],
+        },
+    )
+    media.summarize(j, Session())
+    assert [f["timestamp_sec"] for f in j.payload["frames"]] == [126.56]
+    assert j.payload["requested"] == 6
+    assert all(w["timestamp_sec"] in (None, -0.1, 1200.01) for w in j.warnings)
+
+
+@pytest.mark.parametrize(
+    "ts,clock", [(126.56, "2:06.56"), (60.0, "1:00"), (0.125, "0:00.125")]
+)
+def test_caption_clock(monkeypatch, ts, clock):
+    monkeypatch.setattr(notion, "api", lambda *a, **k: {"id": "file"})
+    image = notion.upload(
+        "fixture",
+        {"timestamp_sec": ts, "caption": "Chart explains growth.", "jpeg": "anBn"},
+    )
+    assert (
+        image["image"]["caption"][0]["text"]["content"]
+        == clock + " · Chart explains growth."
+    )
