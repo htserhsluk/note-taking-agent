@@ -37,7 +37,7 @@ flowchart LR
     R --> L[Dead letters]
 ```
 
-The gateway at `http://127.0.0.1:8000` returns immediately after recording a job. Workers use timestamped captions or transcribe the audio, summarize chunks in order, capture real frames and publish one page. The model writes English notes and suggests visuals from transcript cues. It can misinterpret a diagram. Click a caption to check the original video at that time.
+The gateway at `http://127.0.0.1:8000` returns immediately after recording a job. Workers use timestamped captions or transcribe the audio, summarize chunks in order, capture real frames and publish one page. The model writes English notes and suggests visuals from transcript cues. It can mistranslate a term or infer details absent from the image. Click a caption to check the original video at that time.
 
 ### Environment
 
