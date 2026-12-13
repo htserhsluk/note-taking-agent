@@ -84,7 +84,10 @@ def submit(body: Submission, response: Response):
             )
         latest = s.scalar(
             select(Job)
-            .where(Job.reuse_key == fingerprint)
+            .where(
+                Job.reuse_key == fingerprint,
+                Job.status.not_in(["FAILED", "DEAD_LETTERED"]),
+            )
             .order_by(Job.created.desc())
             .limit(1)
         )
@@ -98,6 +101,8 @@ def submit(body: Submission, response: Response):
                 "status": latest.status,
                 "reused": True,
                 "video_title": latest.video_title,
+                "duration_sec": latest.duration_sec,
+                "progress": PROGRESS.get(latest.status, 100),
                 "result": latest.result,
                 "warnings": latest.warnings,
             }

@@ -116,12 +116,17 @@ def test_reuse_is_scoped_and_regenerable():
     with Session.begin() as s:
         j = s.get(Job, key)
         j.status = "COMPLETED"
+        j.duration_sec = 3600
         j.result = {"notion_page_url": "https://notion.so/note"}
     cached = post()
+    assert cached["duration_sec"] == 3600
     assert cached["job_id"] == key and cached["reused"] and cached["result"]
     fresh = post(regenerate=True)
     assert fresh["job_id"] != key
     assert post()["job_id"] == fresh["job_id"]
+    with Session.begin() as s:
+        s.get(Job, fresh["job_id"]).status = "FAILED"
+    assert post()["job_id"] == key
 
 
 def test_failed_jobs_do_not_block_retries():
