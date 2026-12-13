@@ -1,6 +1,7 @@
 import hmac
 import os
 import re
+from typing import Literal
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
@@ -12,10 +13,12 @@ from pydantic import BaseModel, Field
 from redis import Redis
 from sqlalchemy import func, select, text
 
+from .library import router
 from .store import PROGRESS, STAGES, Job, Session, cipher
 from .worker import celery
 
 app = FastAPI(title="Video Notes")
+app.include_router(router)
 
 
 def error(code, message, status=400):
@@ -36,6 +39,7 @@ class Submission(BaseModel):
     notion_token: str = Field(min_length=1, max_length=4096)
     notion_parent_id: UUID | None = None
     regenerate: bool = False
+    style: Literal["concise", "detailed", "revision", "interview"] = "concise"
 
 
 def video_id(url):
@@ -73,7 +77,11 @@ def submit(body: Submission, response: Response):
     key = str(uuid4())
     fingerprint = hmac.digest(
         os.environ["TOKEN_KEY"].encode(),
-        f"{vid}:{parent}:{body.notion_token}".encode(),
+        (
+            f"{vid}:{parent}:{body.notion_token}"
+            if body.style == "concise"
+            else f"{body.style}:{vid}:{parent}:{body.notion_token}"
+        ).encode(),
         "sha256",
     ).hex()
     with Session.begin() as s:
@@ -110,6 +118,7 @@ def submit(body: Submission, response: Response):
             Job(
                 id=key,
                 reuse_key=fingerprint,
+                payload={"style": body.style},
                 video_id=vid,
                 parent=str(parent),
                 token=cipher.encrypt(body.notion_token.encode()).decode(),

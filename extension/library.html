@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Library · Frameleaf</title>
+<link rel="stylesheet" href="library.css"></head>
+<body>
+<header><div><strong>◩ &nbsp; Frameleaf</strong><span>Personal library</span></div></header>
+<main>
+<section class="intro"><div><h1>Video notes</h1><p id="stats"></p></div>
+<button id="import">+ Add playlist</button></section>
+<section id="importer">
+<label for="playlist">Public YouTube playlist</label>
+<div class="bar"><input type="url" id="playlist" placeholder="Paste a playlist link"><button id="preview">Preview</button></div>
+<div id="choices"></div>
+<div id="batch" hidden><button id="queue">Queue selected</button> <button id="next">Next 50</button></div>
+</section>
+<p id="notice" role="status"></p>
+<div class="bar"><input type="search" id="search" aria-label="Search notes" placeholder="Search by title or video ID">
+<select id="filter" aria-label="Filter notes"><option value="all">All videos</option><option value="ready">Saved</option><option value="active">In progress</option><option value="error">Failed</option></select></div>
+<div class="bar actions"><span id="count">Select saved notes to export</span><button id="markdown">Markdown</button><button id="pdf">Print / PDF</button><button id="zip">ZIP</button></div>
+<section id="jobs"></section>
+</main>
+<section id="paper"></section>
+<script src="common.js"></script><script src="library.js"></script>
+</body></html>

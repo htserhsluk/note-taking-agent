@@ -68,8 +68,10 @@ async function render(){
   return jobs;
 }
 function notify(e){el("notice").textContent=e.message;}
+el("library").onclick=()=>chrome.tabs.create({url:chrome.runtime.getURL("library.html")});
 el("settings").onclick=async()=>{
   el("panel").hidden=!el("panel").hidden;
+  el("style").value=(await local.get("style")).style || "concise";
   el("regenerate").checked=!!(await local.get("regenerate")).regenerate;
   el("parent").value=(await local.get("parent")).parent || "";
   el("redirect").textContent=chrome.identity.getRedirectURL();
@@ -77,7 +79,7 @@ el("settings").onclick=async()=>{
 el("save").onclick=async()=>{
   const parent=el("parent").value.trim().replaceAll("-","");
   if(parent && !/^[a-f0-9]{32}$/i.test(parent)) return notify(new Error("Enter a valid Notion ID."));
-  await local.set({parent,regenerate:el("regenerate").checked});
+  await local.set({parent,style:el("style").value,regenerate:el("regenerate").checked});
   el("notice").textContent="";
   el("panel").hidden=true;
 };
