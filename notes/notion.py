@@ -107,6 +107,29 @@ def upload(token, frame):
     }
 
 
+def study_blocks(sections, frame_count):
+    blocks = []
+    for section in sections:
+        blocks.append(block("heading_2", section["heading"]))
+        blocks.extend(block("bulleted_list_item", b) for b in section["bullets"])
+    if len(blocks) + frame_count <= 99:
+        return blocks
+    # Pack long outlines into paragraphs, reserving space for all selected visuals.
+    combined = "\n\n".join(
+        section["heading"] + "\n" + "\n".join("• " + b for b in section["bullets"])
+        for section in sections
+    )
+    parts = rich(combined)
+    return [
+        {
+            "object": "block",
+            "type": "paragraph",
+            "paragraph": {"rich_text": parts[i : i + 80]},
+        }
+        for i in range(0, len(parts), 80)
+    ]
+
+
 def publish(j, s):
     token = cipher.decrypt(j.token.encode()).decode()
     p = j.payload
@@ -125,22 +148,7 @@ def publish(j, s):
             "url": "https://www.youtube.com/watch?v=" + j.video_id
         }
         line.extend(rich(" · " + marker))
-        blocks = [source]
-        for section in p["sections"]:
-            blocks.append(block("heading_2", section["heading"]))
-            blocks.extend(block("bulleted_list_item", b) for b in section["bullets"])
-        if len(blocks) > 98:
-            combined = "\n\n".join(
-                section["heading"]
-                + "\n"
-                + "\n".join("• " + b for b in section["bullets"])
-                for section in p["sections"]
-            )
-            blocks = [
-                blocks[0],
-                block("heading_2", "Notes"),
-                block("bulleted_list_item", combined),
-            ]
+        blocks = [source, *study_blocks(p["sections"], len(p["frames"]))]
         count = 0
         for frame in p["frames"]:
             if len(blocks) >= 100:

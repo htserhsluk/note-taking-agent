@@ -82,7 +82,7 @@ def test_order_and_redelivery(monkeypatch):
 
 @pytest.mark.parametrize(
     "error,expected",
-    [(Retry("RATE_LIMIT", 2), "DEAD_LETTERED"), (Fatal("TOO_LONG"), "FAILED")],
+    [(Retry("RATE_LIMIT", 2), "DEAD_LETTERED"), (Fatal("LIVE_VIDEO"), "FAILED")],
 )
 def test_retry(monkeypatch, error, expected):
     key = submit()
@@ -100,3 +100,32 @@ def test_retry(monkeypatch, error, expected):
         j = s.get(Job, key)
         assert j.status == expected and not j.token
         assert (j.due is not None) == (expected == "DEAD_LETTERED")
+
+
+def test_reuse_is_scoped_and_regenerable():
+    key = submit()
+
+    def post(**extra):
+        return client.post("/jobs", json={**data, **extra}).json()
+
+    assert post()["job_id"] == key
+    assert post(notion_token="another")["job_id"] != key
+    assert (
+        post(notion_parent_id="ecc24435-bf69-4652-9965-33ce79e12e93")["job_id"] != key
+    )
+    with Session.begin() as s:
+        j = s.get(Job, key)
+        j.status = "COMPLETED"
+        j.result = {"notion_page_url": "https://notion.so/note"}
+    cached = post()
+    assert cached["job_id"] == key and cached["reused"] and cached["result"]
+    fresh = post(regenerate=True)
+    assert fresh["job_id"] != key
+    assert post()["job_id"] == fresh["job_id"]
+
+
+def test_failed_jobs_do_not_block_retries():
+    key = submit()
+    with Session.begin() as s:
+        s.get(Job, key).status = "FAILED"
+    assert submit() != key

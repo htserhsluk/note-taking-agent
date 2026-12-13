@@ -1,9 +1,15 @@
 services:
   broker:
     ports: !reset []
+  migrate:
+    image: frameleaf-test:local
+  relay:
+    image: frameleaf-test:local
   gateway:
+    image: frameleaf-test:local
     ports: !override ["127.0.0.1:18000:8000"]
   worker:
+    image: frameleaf-test:local
     restart: "no"
     environment:
       MAX_ATTEMPTS: "3"

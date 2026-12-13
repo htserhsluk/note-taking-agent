@@ -1,3 +1,4 @@
+import hmac
 import os
 import re
 from urllib.parse import parse_qs, urlsplit
@@ -9,7 +10,7 @@ from fastapi.responses import JSONResponse, Response
 from prometheus_client import CollectorRegistry, Gauge, generate_latest
 from pydantic import BaseModel, Field
 from redis import Redis
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from .store import PROGRESS, STAGES, Job, Session, cipher
 from .worker import celery
@@ -34,6 +35,7 @@ class Submission(BaseModel):
     youtube_url: str = Field(max_length=2048)
     notion_token: str = Field(min_length=1, max_length=4096)
     notion_parent_id: UUID | None = None
+    regenerate: bool = False
 
 
 def video_id(url):
@@ -69,10 +71,40 @@ def submit(body: Submission, response: Response):
             "NO_PARENT", "Configure a default Notion page or provide a destination."
         )
     key = str(uuid4())
+    fingerprint = hmac.digest(
+        os.environ["TOKEN_KEY"].encode(),
+        f"{vid}:{parent}:{body.notion_token}".encode(),
+        "sha256",
+    ).hex()
     with Session.begin() as s:
+        if s.get_bind().dialect.name == "postgresql":
+            s.execute(
+                text("select pg_advisory_xact_lock(hashtextextended(:key,1))"),
+                {"key": fingerprint},
+            )
+        latest = s.scalar(
+            select(Job)
+            .where(Job.reuse_key == fingerprint)
+            .order_by(Job.created.desc())
+            .limit(1)
+        )
+        if latest and (
+            latest.status in STAGES or (latest.result and not body.regenerate)
+        ):
+            response.headers["Location"] = "/jobs/" + latest.id
+            return {
+                "job_id": latest.id,
+                "video_id": vid,
+                "status": latest.status,
+                "reused": True,
+                "video_title": latest.video_title,
+                "result": latest.result,
+                "warnings": latest.warnings,
+            }
         s.add(
             Job(
                 id=key,
+                reuse_key=fingerprint,
                 video_id=vid,
                 parent=str(parent),
                 token=cipher.encrypt(body.notion_token.encode()).decode(),

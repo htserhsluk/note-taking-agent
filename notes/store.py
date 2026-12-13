@@ -38,6 +38,7 @@ class Job(Base):
     id = Column(String, primary_key=True)
     video_id = Column(String, nullable=False)
     parent = Column(String, nullable=False)
+    reuse_key = Column(String, index=True)
     token = Column(String, nullable=False)
     status = Column(String, default="QUEUED", nullable=False)
     video_title = Column(String)

@@ -25,7 +25,7 @@ def job():
     )
 
 
-@pytest.mark.parametrize("seconds", [1200.1, 1201, 0, None])
+@pytest.mark.parametrize("seconds", [float("inf"), float("nan"), -1, 0, None])
 def test_duration(seconds):
     with pytest.raises(Fatal):
         media.duration(seconds)
@@ -91,7 +91,9 @@ def test_frames_and_page(monkeypatch, tmp_path):
         ],
     }
     monkeypatch.setattr(media, "download", lambda *a: "movie")
-    monkeypatch.setattr(media, "capture", lambda p, t: b"jpg" if t == 1 else b"")
+    from test_visual import slide
+
+    monkeypatch.setattr(media, "capture", lambda p, t: slide() if t == 1 else b"")
     media.extract(j, Session())
     assert len(j.warnings) == 1
     posts = []
@@ -159,7 +161,7 @@ def test_caption_fallback(monkeypatch, alternate):
         )
 
     monkeypatch.setattr(media, "request", get)
-    monkeypatch.setattr(media, "speech", lambda j: [[2, "audio"]])
+    monkeypatch.setattr(media, "speech", lambda j, s: [[2, "audio"]])
     media.transcribe(j, Session())
     assert j.payload["cues"] == ([[1, "diagram"]] if alternate else [[2, "audio"]])
 
@@ -324,16 +326,42 @@ def test_hindi_and_hinglish_resume(monkeypatch):
 
 def test_no_captions_no_speech(monkeypatch):
     monkeypatch.setattr(media, "fetch", lambda j: {"duration": 1200})
-    monkeypatch.setattr(media, "speech", lambda j: [])
+    monkeypatch.setattr(media, "speech", lambda j, s: [])
     with pytest.raises(Fatal, match="NO_SPEECH"):
         media.transcribe(job(), Session())
 
 
-def test_reject_over_limit_before_audio(monkeypatch):
-    monkeypatch.setattr(media, "fetch", lambda j: {"duration": 1200.01})
-    monkeypatch.setattr(media, "captions", lambda info: pytest.fail("over limit"))
-    with pytest.raises(Fatal, match="TOO_LONG"):
-        media.transcribe(job(), Session())
+@pytest.mark.parametrize("seconds", [1200.01, 10801, 43200, 86400])
+def test_long_recording(monkeypatch, seconds):
+    monkeypatch.setattr(media, "fetch", lambda j: {"duration": seconds})
+    monkeypatch.setattr(media, "captions", lambda info: [[seconds - 1, "last slide"]])
+    j = job()
+    media.transcribe(j, Session())
+    assert j.duration_sec == seconds
+    assert j.payload["cues"] == [[seconds - 1, "last slide"]]
+
+
+def test_audio_resume(monkeypatch):
+    j = job()
+    j.duration_sec = 601
+    monkeypatch.setattr(media, "fetch", lambda *args, **kw: None)
+    starts = []
+
+    def segment(path, offset):
+        starts.append(offset)
+        if len(starts) == 2:
+            raise Retry("LLM_RATE_LIMIT")
+        return [{"start": 0.5, "text": "audio"}]
+
+    monkeypatch.setattr(media, "audio_segment", segment)
+    with pytest.raises(Retry):
+        media.speech(j, Session())
+    assert media.speech(j, Session()) == [
+        [0.5, "audio"],
+        [300.5, "audio"],
+        [600.5, "audio"],
+    ]
+    assert starts == [0, 300, 300, 600]
 
 
 @pytest.mark.parametrize(
@@ -351,3 +379,14 @@ def test_invalid_summary_never_checkpointed(monkeypatch, bullets, frames):
     with pytest.raises(Retry, match="INVALID_SUMMARY"):
         media.summarize(j, Session())
     assert "sections" not in j.payload
+
+
+def test_long_page_keeps_every_section_and_room_for_frames():
+    sections = [{"heading": f"Part {i}", "bullets": ["line"] * 5} for i in range(360)]
+    blocks = notion.study_blocks(sections, 40)
+    assert len(blocks) <= 59
+    assert all(len(block[block["type"]]["rich_text"]) <= 100 for block in blocks)
+    combined = "".join(
+        t["text"]["content"] for b in blocks for t in b[b["type"]]["rich_text"]
+    )
+    assert all(f"Part {i}" in combined for i in range(360))

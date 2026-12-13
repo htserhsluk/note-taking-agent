@@ -10,7 +10,7 @@ button.onclick = async event => {
   button.textContent = "Connecting…";
   try {
     const reply = await chrome.runtime.sendMessage({type:"submit",id});
-    button.textContent = reply.error || "Queued · Open Frameleaf";
+    button.textContent = reply.error || (reply.reused ? "Already saved or queued · Open Frameleaf" : "Queued · Open Frameleaf");
   } catch {
     button.textContent = "Reload this tab";
   } finally {

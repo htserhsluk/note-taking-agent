@@ -11,7 +11,7 @@ test("watch navigation reads the current URL", () => {
 test("terminal states have distinct labels", () => {
   assert.match(label({status:"COMPLETED_WITH_WARNINGS"}),/warning/i);
   assert.match(label({status:"DEAD_LETTERED"}),/retry/i);
-  assert.match(label({status:"FAILED",error:{code:"TOO_LONG"}}),/20/);
+  assert.match(label({status:"FAILED",error:{code:"UNKNOWN_DURATION"}}),/duration/);
   assert.match(label({status:"PUBLISHING",retry_at:Date.now()/1000+20}),/waiting/i);
 });
 test("OAuth state and redirect are verified",()=>{

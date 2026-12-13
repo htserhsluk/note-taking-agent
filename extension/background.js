@@ -46,13 +46,13 @@ async function handle(msg,sender) {
   if (msg.type === "submit") {
     if (sender.origin !== "https://www.youtube.com" || !/^[\w-]{11}$/.test(msg.id)) throw new Error("Refresh YouTube.");
     const auth = await account();
-    const {parent} = await store.get("parent");
+    const {parent,regenerate} = await store.get(["parent","regenerate"]);
     const job = await request("/jobs",{
       youtube_url:"https://www.youtube.com/watch?v="+msg.id,
-      notion_token:auth.access_token,notion_parent_id:parent || undefined
+      regenerate:!!regenerate,notion_token:auth.access_token,notion_parent_id:parent || undefined
     });
     await store.set({["job:"+job.job_id]:{...job,created:Date.now()}});
-    return {ok:true};
+    return {ok:true,reused:job.reused};
   }
   if (sender.url !== chrome.runtime.getURL("popup.html")) throw new Error("Unsupported action.");
   if (msg.type==="connect") {await account(); return {ok:true};}
