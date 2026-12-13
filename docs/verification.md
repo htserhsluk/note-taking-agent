@@ -64,3 +64,9 @@ To regenerate the sample screenshots, set `CAPTURE_DEMO=1` and run `python tests
 - Run `python -m pytest tests/test_library.py tests/test_visual.py tests/test_jobs.py tests/test_media.py`. The fixtures cover unavailable exports, page access, ZIP contents, style isolation, duplicate regeneration, segment recovery, slide quality and the final cue of a long recording.
 - Run `python tests/browser.py` to exercise navigation, keyboard focus, library filters, Markdown downloads, playlist submission and polling past a missing job using local responses.
 - For a live run compare captions with the original frames, inspect the first and last sections and measure processing time separately from video duration. Exercise the five-minute fallback with captionless audio. A finite source duration does not guarantee a successful download or that a very large outline will fit in one Notion request.
+
+## Study tools
+
+With `TEST_POSTGRES=1`, `python -m pytest tests/test_study.py` starts an isolated pgvector database for a retrieval and erasure test. Unit tests cover revoked page access, absent evidence and invalid source identifiers. The Chromium test uses simulated replies to exercise the selection, indexing, timestamp links, review, multiple-choice practice and clearing controls.
+
+To check the live models, index a saved lecture and search for a paraphrase of a known fact. Verify the answer and open its source. Try a topic absent from the lecture. Refresh after editing in Notion. Clear the local study data and confirm search no longer returns the excerpt.

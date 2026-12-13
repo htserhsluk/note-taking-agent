@@ -89,8 +89,9 @@ def main():
     run("up", "-d", "--no-build", "ollama", "local-api")
     ollama = [*cmd, "exec", "-T", "ollama", "ollama"]
     wait(lambda: available([*ollama, "list"]), "Ollama")
-    if not available([*ollama, "show", "qwen2.5:3b"]):
-        subprocess.run([*ollama, "pull", "qwen2.5:3b"], cwd=ROOT, check=True)
+    for model in ("qwen2.5:3b", "all-minilm"):
+        if not available([*ollama, "show", model]):
+            subprocess.run([*ollama, "pull", model], cwd=ROOT, check=True)
     run("up", "-d", "--no-build")
     wait(healthy, "Gateway")
     print(

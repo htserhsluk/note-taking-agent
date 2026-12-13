@@ -15,9 +15,17 @@
 <p id="notice" role="status"></p>
 <div class="bar"><input type="search" id="search" aria-label="Search notes" placeholder="Search by title or video ID">
 <select id="filter" aria-label="Filter notes"><option value="all">All videos</option><option value="ready">Saved</option><option value="active">In progress</option><option value="error">Failed</option></select></div>
-<div class="bar actions"><span id="count">Select saved notes to export</span><button id="markdown">Markdown</button><button id="pdf">Print / PDF</button><button id="zip">ZIP</button></div>
+<div class="bar actions"><span id="count">Select saved notes to export</span><button id="study" aria-expanded="false" aria-controls="desk">Study</button><button id="markdown">Markdown</button><button id="pdf">Print / PDF</button><button id="zip">ZIP</button></div>
+<section id="desk" hidden>
+<div class="bar"><h2>Study selected lectures</h2><button id="forget">Clear study data</button></div>
+<p>Index selected notes to store text and captions on this computer. Refresh the index after editing in Notion.</p>
+<div class="bar modes"><button id="indexNotes">Index / refresh</button><button id="cards">Flashcards</button><button id="quiz">Quiz</button></div>
+<div class="bar"><input id="question" maxlength="500" aria-label="Topic or question" placeholder="Ask a question or find a topic"><button id="find">Search</button><button id="ask">Ask</button></div>
+<p role="status" id="studyStatus"></p>
+<div id="results"></div>
+</section>
 <section id="jobs"></section>
 </main>
 <section id="paper"></section>
-<script src="common.js"></script><script src="library.js"></script>
+<script src="common.js"></script><script src="library.js"></script><script src="config.js"></script><script src="review.js"></script><script src="study.js"></script>
 </body></html>

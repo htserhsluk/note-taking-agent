@@ -46,7 +46,32 @@ with (
                 body='{"error":{"message":"Missing"}}',
             )
             return
-        if "/playlist?" in route.request.url:
+        if "/study/" in route.request.url:
+            action = route.request.url.split("/")[-1]
+            data = route.request.post_data_json
+            assert len(data["scope"]) == 64
+            if action != "clear":
+                assert data["notion_token"] == "test"
+            result = {
+                "count": 3,
+                "answer": "Length is preserved.",
+                "sources": [
+                    {
+                        "text": line,
+                        "title": "Vectors",
+                        "page": "https://notion.so/test",
+                        "video": "abcdefghijk",
+                        "job": "2",
+                        "seconds": 65,
+                    }
+                    for line in [
+                        "Rotation preserves length.",
+                        "Matrices transform coordinates.",
+                        "Determinants measure area.",
+                    ]
+                ],
+            }
+        elif "/playlist?" in route.request.url:
             result = {"videos": [{"id": "ZYXWVUTSRQP", "title": "Lesson three"}]}
         elif route.request.url.endswith("/export"):
             result = {"notes": ["# Graphs"]}
@@ -99,6 +124,44 @@ with (
     dashboard.locator("#search").fill("abcdefghijk")
     assert dashboard.locator("#jobs article").count() == 1
     dashboard.locator("#jobs input").first.check()
+    dashboard.locator("#study").click(timeout=2500)
+    dashboard.locator("#indexNotes").click()
+    dashboard.get_by_text("3 passages indexed", exact=False).wait_for(timeout=3000)
+    dashboard.locator("#question").fill("What is preserved?")
+    dashboard.locator("#ask").click()
+    dashboard.get_by_text("Length is preserved.", exact=True).wait_for(timeout=3000)
+    assert (
+        dashboard.locator("#results a").first.get_attribute("href").endswith("&t=65s")
+    )
+    if os.getenv("CAPTURE_STUDY"):
+        dashboard.set_viewport_size({"width": 1080, "height": 1000})
+        dashboard.screenshot(path=".local/study.png", full_page=True)
+    dashboard.evaluate("""() => {
+        const send=window.fetch;
+        window.fetch=(...args)=>new Promise(resolve=>{
+            document.body.dataset.pending="true";window.finishAsk=()=>{window.fetch=send;resolve(send(...args));};
+        });
+    }""")
+    dashboard.locator("#ask").click()
+    dashboard.locator("body[data-pending]").wait_for(timeout=3000)
+    dashboard.evaluate("chrome.storage.local.remove('auth')")
+    dashboard.get_by_text("Disconnected from Notion.").wait_for(timeout=3000)
+    dashboard.evaluate("window.finishAsk()")
+    dashboard.evaluate(
+        "new Promise(resolve=>{const id=setInterval(()=>{if(!busy){clearInterval(id);resolve();}},20);})"
+    )
+    assert dashboard.locator("#results").inner_text() == ""
+    dashboard.evaluate("chrome.storage.local.set({auth:{access_token:'test'}})")
+    dashboard.locator("#cards").click()
+    dashboard.get_by_text("Reveal answer").click(timeout=3000)
+    dashboard.get_by_text("Got it", exact=True).click()
+    dashboard.locator("#quiz").click()
+    dashboard.locator("#results .option").first.click(timeout=3000)
+    dashboard.get_by_text("Next question").wait_for(timeout=3000)
+    dashboard.on("dialog", lambda dialog: dialog.accept())
+    dashboard.locator("#forget").click()
+    dashboard.get_by_text("Study data cleared.", exact=True).wait_for(timeout=3000)
+    dashboard.locator("#study").click()
     with dashboard.expect_download(timeout=5000) as export:
         dashboard.locator("#markdown").click()
     assert export.value.path().read_text() == "# Graphs"

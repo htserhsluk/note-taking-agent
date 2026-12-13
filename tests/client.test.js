@@ -20,3 +20,21 @@ test("OAuth state and redirect are verified",()=>{
   assert.throws(()=>callback(redirect+"?code=123&state=x",redirect,"abc"));
   assert.throws(()=>callback("https://evil.com/?code=123&state=abc",redirect,"abc"));
 });
+
+const {schedule, makeCards} = require("../extension/review.js");
+test("review intervals and lapse",()=>{
+  const first=schedule(null,true,0);
+  assert.equal(first.due,86400000);
+  assert.equal(schedule(first,true,0).due,3*86400000);
+  assert.equal(schedule(first,false,0).due,600000);
+});
+test("quiz choices cannot include words visible in the blank",()=>{
+  const cards=makeCards([{text:"Rotation preserves length."},{text:"Determinants measure area."},{text:"Matrices transform coordinates."}]);
+  assert.equal(cards.length,3);
+  for (const card of cards) {
+    assert.ok(card.prompt.includes("____"));
+    assert.ok(!card.prompt.includes(card.answer));
+    assert.equal(card.options.length,3);
+    assert.ok(card.options.includes(card.answer));
+  }
+});

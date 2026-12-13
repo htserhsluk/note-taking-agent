@@ -31,6 +31,18 @@ Open **Frameleaf → Library** in Chrome. The dashboard shares the popup's local
 
 For upgrades from an earlier version, wait for pending jobs to finish, run `python tools/start.py --rebuild` and reload Frameleaf at `chrome://extensions`. Refresh open YouTube tabs. Database migrations run during startup. Existing jobs without a reuse key remain in history but cannot be matched automatically.
 
+## Study a lecture
+
+Select up to 20 saved lectures in **Library** and open **Study**. These tools use the free local profile. The first installation downloads the all-minilm embedding model and a separate PostgreSQL image with pgvector. Start the updated gateway before using the new controls.
+
+1. Click **Index / refresh** to copy the current Notion text and captions into the local study database. Refresh after editing your pages. This is optional and independent of saving a video.
+2. Type a topic and choose **Search** to find similar passages. Choose **Ask** for an answer with supporting excerpts. A timestamp opens the source video. Untimed excerpts link to Notion. If the notes lack evidence, try a narrower question or another selection.
+3. Choose **Flashcards** to fill in a missing term and reveal the source. **Again** schedules a ten-minute retry. **Got it** advances the interval through 1, 3, 7, 14, 30 and 60 days. Return to the same selection to review due cards.
+4. **Quiz** uses terms from different passages as multiple-choice options. Scores apply to the current practice set. Quizzes leave the flashcard schedule unchanged.
+5. **Clear study data** removes the entire local index and schedule for this Chrome profile. It keeps your jobs and Notion pages. Clear study data before uninstalling or resetting the browser profile.
+
+Search works on the indexed snapshot. The model can make mistakes, especially on short or non-English passages. Check its cited text. Internet access is needed to confirm Notion permissions. Model inference and vector search stay on your machine.
+
 ## Long lectures and repeat submissions
 
 When captions are unavailable, workers transcribe five-minute audio segments, checkpoint the cue list and translate segment times back to the original video clock. A retry may download the source again. Leave enough temporary disk space for the recording. Longer videos take more time and can encounter provider, broker or Notion request limits.

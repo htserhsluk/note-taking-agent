@@ -1,4 +1,16 @@
 services:
+  gateway:
+    environment:
+      STUDY_DB: postgresql://study:local@study-db/study
+  study-db:
+    image: pgvector/pgvector:pg16
+    environment: {POSTGRES_USER: study, POSTGRES_PASSWORD: local, POSTGRES_DB: study}
+    restart: unless-stopped
+    volumes: [study_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD, pg_isready, -U, study]
+      interval: 3s
+      retries: 20
   worker:
     environment:
       LLM_API_KEY: local
@@ -21,3 +33,4 @@ services:
       - local_models:/root/.ollama
 volumes:
   local_models:
+  study_data:

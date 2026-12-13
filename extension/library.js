@@ -84,7 +84,10 @@ async function load() {
   const next=JSON.stringify(jobs);
   if (next===signature) return;
   signature=next;
-  for (const key of selected) if (!jobs.some(j=>j.job_id===key && j.result)) selected.delete(key);
+  for (const key of selected) if (!jobs.some(j=>j.job_id===key && j.result)) {
+    selected.delete(key);
+    el("jobs").dispatchEvent(new Event("change"));
+  }
   render();
 }
 

@@ -15,10 +15,12 @@ from sqlalchemy import func, select, text
 
 from .library import router
 from .store import PROGRESS, STAGES, Job, Session, cipher
+from .study import router as study_router
 from .worker import celery
 
 app = FastAPI(title="Video Notes")
 app.include_router(router)
+app.include_router(study_router)
 
 
 def error(code, message, status=400):

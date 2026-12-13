@@ -28,3 +28,22 @@ article[data-state=error] p{color:#974221}
 @media print{main,header{display:none}#paper{display:block;white-space:pre-wrap;color:black;overflow-wrap:anywhere}body{background:white}}
 
 @media print{#paper h1:not(:first-child){break-before:page}#paper h2{break-after:avoid}#paper blockquote{border-left:3px solid #32634e;padding-left:12px;margin:12px 0}}
+
+#desk{background:#edf3ea;border:1px solid #ccdacc;border-radius:16px;margin-bottom:24px;padding:22px}
+#desk[hidden]{display:none}
+#desk h2{font-size:22px;letter-spacing:-.6px;margin:0 auto 0 0}
+#desk .bar{flex-wrap:wrap;gap:8px}
+#desk .modes{margin:18px 0 10px}
+#study,#ask{background:#174536;color:white}
+#study:hover,#ask:hover{background:#225f4e}
+#forget{border:0;background:transparent;font-size:13px;text-decoration:underline}
+#studyStatus{font-size:14px;margin:12px 0 0}
+#results:not(:empty){padding:18px;background:white;border-radius:12px;margin-top:14px;overflow-wrap:anywhere}
+#results a{color:#1c6651;text-decoration-thickness:1px;text-underline-offset:3px;font-size:14px}
+#results h3{font-size:18px;margin:4px 0 16px;white-space:pre-wrap}
+#results button{margin:8px 8px 0 0}
+#results section{border-top:1px solid #e3eae3;padding:12px 0}
+#results section:first-child{border:0}
+#results .option{display:block;width:100%;text-align:left}
+#results .correct{background:#dfffab;color:#143e30;opacity:1}
+#results .wrong{background:#ffede1;color:#862d16;opacity:1}
