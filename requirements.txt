@@ -9,3 +9,4 @@ redis==8.2.0
 httpx==0.29.0
 prometheus-client==0.26.0
 yt-dlp[default]==2026.12.6
+opencv-python-headless==5.1.0.95

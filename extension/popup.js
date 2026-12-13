@@ -24,7 +24,7 @@ function card(job) {
   if(job.result) {
     const r=job.result;
     add(item,"p",r.frames_published+" of "+r.frames_requested+" frames saved");
-    for(const w of job.warnings) add(item,"p","Frame omitted"+(w.timestamp_sec!=null?" at "+w.timestamp_sec+"s":""));
+    for(const w of job.warnings) add(item,"p",w.code==="VISUAL_BUDGET"?"Selected frames from across the recording":(w.code==="LOW_QUALITY_OR_DUPLICATE"?"Skipped a blurry or similar frame":"Frame omitted")+(w.timestamp_sec!=null?" at "+w.timestamp_sec+"s":""));
     const link=add(item,"a","View in Notion ↗");
     link.href=r.notion_page_url;
     link.target="_blank";
@@ -70,13 +70,14 @@ async function render(){
 function notify(e){el("notice").textContent=e.message;}
 el("settings").onclick=async()=>{
   el("panel").hidden=!el("panel").hidden;
+  el("regenerate").checked=!!(await local.get("regenerate")).regenerate;
   el("parent").value=(await local.get("parent")).parent || "";
   el("redirect").textContent=chrome.identity.getRedirectURL();
 };
 el("save").onclick=async()=>{
   const parent=el("parent").value.trim().replaceAll("-","");
   if(parent && !/^[a-f0-9]{32}$/i.test(parent)) return notify(new Error("Enter a valid Notion ID."));
-  await local.set({parent});
+  await local.set({parent,regenerate:el("regenerate").checked});
   el("notice").textContent="";
   el("panel").hidden=true;
 };

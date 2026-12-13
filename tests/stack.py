@@ -94,7 +94,7 @@ if __name__ == "__main__":
     edge = [
         (submit("broken"), "COMPLETED_WITH_WARNINGS"),
         (submit("private"), "DEAD_LETTERED"),
-        (submit("long"), "FAILED"),
+        (submit("long"), "COMPLETED"),
         (submit("lost", "uncertain"), "COMPLETED"),
     ]
     for k in batch:

@@ -36,7 +36,7 @@ Page creation sends the assembled blocks in one request. Before dispatch, the wo
 
 ## Live acceptance
 
-1. Submit a captioned lecture near 20 minutes and one over 20 minutes. Verify the latter fails before synthesis. Compare each published frame with the player at its caption timestamp and confirm the caption explains its relevance.
+1. Submit a short lecture and a multi-hour recording. Verify the last section is represented. Compare each published frame with the player at its caption timestamp and confirm the caption explains its relevance.
 2. Try a video without captions to exercise audio transcription. Check that the destination override and default both work. Close and reopen the popup to check sign-in persistence.
 3. Submit six different lessons. Watch worker logs and provider usage. Compare completion latency in /metrics with the configured rate. Check for a single page per job ID.
 4. Try a private video and inspect the dead queue after the retry budget. Use the isolated stack test for deterministic throttling and crash injection.
@@ -49,12 +49,12 @@ Provider availability, regional access, model quality and real latency need sepa
 | --- | --- | --- |
 | Chrome and OAuth | tests/browser.py, tests/client.test.js, tests/test_oauth.py | Navigate between lectures, preserve sign-in, keep finished links focused during polling, show progress, retries and warnings |
 | Gateway and storage | tests/test_jobs.py, tests/test_postgres.py | 202 and Location, 4xx validation, stable polling, 404 unknown, 409 pending results, serialized delivery and encrypted pending credentials |
-| Transcript and synthesis | tests/test_media.py | Accept 1,200 seconds, reject longer before audio, fall back on missing captions, retain Hindi and Hinglish cue order across interrupted chunks |
+| Transcript and synthesis | tests/test_media.py | Accept finite durations through 24-hour test cases, fall back on missing captions, retain Hindi and Hinglish cue order across interrupted chunks |
 | Images and publishing | tests/test_media.py | Seek actual JPEG frames, reject bad times and missing captions, preserve fractional timestamps and reconcile same-title pages |
 | Worker pool | tests/stack.py | Two independent workers, late acknowledgement, worker kill and redelivery, paced burst, all frames missing, lost response and bounded dead letters |
 | Startup | tests/test_start.py and launcher | Keep existing settings, support CPU or GPU and wait for the gateway |
 | Delivery | python tools/package.py | Manifest at ZIP root, no server configuration secrets or reference documents |
 
-Deterministic fixtures establish boundary behavior and recovery. Assess the quality of translations, the match between captions and visuals, and near-limit latency separately on real content. The 20-minute limit applies to source duration, not wall time.
+Deterministic fixtures establish boundary behavior and recovery. Assess the quality of translations, the match between captions and visuals, and long-video latency separately on real content. Duration fixtures do not measure real processing speed.
 
 To regenerate the sample screenshots, set `CAPTURE_DEMO=1` and run `python tests/browser.py`. Encode the sequence with `ffmpeg -framerate 2/3 -i docs/demo/%d.png -vf fps=24,format=yuv420p -c:v libx264 -crf 15 -movflags +faststart docs/demo.mp4`.

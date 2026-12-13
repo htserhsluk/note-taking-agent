@@ -1,6 +1,6 @@
 # Frameleaf
 
-Turn a YouTube lesson into a Notion page from the Chrome player. Each page includes a source link, section headings, bullet notes and captioned frames cut directly from the video. Videos up to **20 minutes** are supported.
+Turn a YouTube lesson into a Notion page from the Chrome player. Each page includes a source link, section headings, bullet notes and captioned frames cut directly from the video. Recorded videos have **no fixed duration cutoff**. Live streams and recordings without a known duration are unsupported.
 
 [Watch the 10-second popup demo](docs/demo.mp4) · [Verification guide](docs/verification.md) · [Deployment](docs/deployment.md)
 
@@ -19,6 +19,14 @@ Install Python 3.13 and Docker Desktop with Linux containers and Compose 2.30+. 
 5. Check [gateway health](http://127.0.0.1:8000/healthz) for database, broker and Redis connectivity. Open Frameleaf, click **Connect Notion**, and grant access only to your destination. Open or refresh a YouTube watch page, click **Take Notes** and follow progress in Frameleaf. **View in Notion** opens the result.
 
 The free profile runs transcription and synthesis locally. Leave the model settings alone. YouTube, Notion and the initial downloads need Internet access. For a hosted provider instead, configure the model variables below and run `docker compose -f compose.yaml up -d --build`. Hosted calls may incur charges.
+
+## Long lectures and repeat submissions
+
+When captions are unavailable, workers transcribe five-minute audio segments, checkpoint the cue list and translate segment times back to the original video clock. A retry may download the source again. Leave enough temporary disk space for the recording. Longer videos take more time and can encounter provider, broker or Notion request limits.
+
+Frameleaf samples up to 40 visual suggestions across a recording. OpenCV compares grayscale previews to reject near-duplicates, blank images and low-detail frames. If a cue falls on a transition, the worker tries nearby frames within one second and records the actual capture time. Only the original FFmpeg JPEG is uploaded. Sparse slides may be skipped. Long outlines are packed into fewer blocks to reserve space for images.
+
+Matching submissions reuse the latest running or completed job for the same video, Notion token and destination. Token rotation starts a new cache scope. Enable **Regenerate** in Settings to create a fresh page after completion, including when an earlier page was deleted. Simultaneous clicks still share an active job.
 
 ## How a lecture becomes a page
 

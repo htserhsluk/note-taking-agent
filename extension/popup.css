@@ -38,3 +38,5 @@ progress::-webkit-progress-bar{background:#e6ede8}
 progress::-webkit-progress-value{background:#28815c;border-radius:8px}
 article a{margin-top:12px;padding:9px}
 footer{background:#eef3ed}
+
+#regenerate{width:auto;margin-right:6px;accent-color:#194837}

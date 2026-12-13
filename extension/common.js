@@ -9,7 +9,7 @@ const steps = {
   EXTRACTING_FRAMES: "Extracting frames", PUBLISHING: "Publishing", COMPLETED: "Done"
 };
 const problems = {
-  TOO_LONG: "Choose a video of 20 minutes or less.",
+  UNKNOWN_DURATION: "The recording duration is unavailable.",
   NOTION_401: "Reconnect your Notion account.",
   NOTION_403: "Share your destination with Frameleaf.",
   NOTION_404: "Check the destination and page access.",

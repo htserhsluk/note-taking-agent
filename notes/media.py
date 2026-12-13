@@ -9,6 +9,7 @@ from pathlib import Path
 from yt_dlp import YoutubeDL
 from yt_dlp.utils import DownloadError
 
+from . import visual
 from .remote import pace, request
 from .store import Fatal, Retry
 
@@ -16,8 +17,6 @@ from .store import Fatal, Retry
 def duration(value):
     if not value or not math.isfinite(value) or value < 0:
         raise Fatal("UNKNOWN_DURATION")
-    if value > 1200:
-        raise Fatal("TOO_LONG")
     return value
 
 
@@ -82,43 +81,62 @@ def llm(endpoint, **kwargs):
     ).json()
 
 
-def speech(j):
+AUDIO_SECONDS = 300
+
+
+def audio_segment(audio, offset):
+    mp3 = subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-ss",
+            str(offset),
+            "-i",
+            str(audio),
+            "-t",
+            str(AUDIO_SECONDS),
+            "-vn",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-b:a",
+            "64k",
+            "-f",
+            "mp3",
+            "pipe:1",
+        ],
+        check=True,
+        timeout=150,
+        capture_output=True,
+    ).stdout
+    return llm(
+        "audio/transcriptions",
+        data={
+            "model": os.getenv("ASR_MODEL", "whisper-1"),
+            "response_format": "verbose_json",
+        },
+        files={"file": ("lecture.mp3", mp3, "audio/mpeg")},
+    )["segments"]
+
+
+def speech(j, s):
     with tempfile.TemporaryDirectory() as d:
         audio = Path(d) / "audio"
         fetch(j, format="bestaudio/best", outtmpl=str(audio))
-        subprocess.run(
-            [
-                "ffmpeg",
-                "-v",
-                "error",
-                "-i",
-                str(audio),
-                "-ac",
-                "1",
-                "-ar",
-                "16000",
-                "-b:a",
-                "64k",
-                str(audio) + ".mp3",
-            ],
-            check=True,
-            timeout=150,
-        )
-        result = llm(
-            "audio/transcriptions",
-            data={
-                "model": os.getenv("ASR_MODEL", "whisper-1"),
-                "response_format": "verbose_json",
-            },
-            files={
-                "file": (
-                    "lecture.mp3",
-                    Path(str(audio) + ".mp3").read_bytes(),
-                    "audio/mpeg",
-                )
-            },
-        )
-        return [[round(x["start"], 2), x["text"]] for x in result["segments"]]
+        cues = j.payload.get("audio_cues", [])
+        for offset in range(
+            j.payload.get("audio_offset", 0), math.ceil(j.duration_sec), AUDIO_SECONDS
+        ):
+            cues = cues + [
+                [round(offset + x["start"], 2), x["text"]]
+                for x in audio_segment(audio, offset)
+                if 0 <= x["start"] < min(AUDIO_SECONDS, j.duration_sec - offset)
+                and x["text"].strip()
+            ]
+            j.checkpoint(s, audio_cues=cues, audio_offset=offset + AUDIO_SECONDS)
+        return cues
 
 
 def captions(info):
@@ -167,7 +185,7 @@ def transcribe(j, s):
     s.commit()
     cues = captions(info)
     if not cues:
-        cues = speech(j)
+        cues = speech(j, s)
     if not cues:
         raise Fatal("NO_SPEECH")
     j.payload = {"cues": cues}
@@ -313,13 +331,35 @@ def extract(j, s):
         except (OSError, subprocess.SubprocessError):
             path = None
         good = []
-        for frame in sorted(frames, key=lambda f: f["timestamp_sec"]):
+        seen = []
+        frames = sorted(frames, key=lambda f: f["timestamp_sec"])
+        if len(frames) > 40:
+            # Preserve coverage from the opening through the final section.
+            indices = {round(i * (len(frames) - 1) / 39) for i in range(40)}
+            j.warn("VISUAL_BUDGET", None)
+            frames = [frames[i] for i in sorted(indices)]
+        for frame in frames:
             ts = frame["timestamp_sec"]
             try:
-                image = capture(path, ts) if path else None
-                if not image:
+                if path is None:
                     raise ValueError
-                good.append({**frame, "jpeg": base64.b64encode(image).decode()})
+                selected = visual.select(
+                    lambda t: capture(path, t), ts, j.duration_sec, seen
+                )
+                if selected is None:
+                    j.warn("LOW_QUALITY_OR_DUPLICATE", ts)
+                    continue
+                actual, image = selected
+                good.append(
+                    {
+                        **frame,
+                        "timestamp_sec": actual,
+                        "jpeg": base64.b64encode(image).decode(),
+                    }
+                )
             except (ValueError, OSError, subprocess.SubprocessError):
                 j.warn("FRAME_EXTRACTION_FAILED", ts)
-        j.payload = {**j.payload, "frames": good}
+        j.payload = {
+            **j.payload,
+            "frames": sorted(good, key=lambda f: f["timestamp_sec"]),
+        }
