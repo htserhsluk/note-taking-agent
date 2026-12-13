@@ -1,8 +1,9 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Frameleaf</title><link rel="stylesheet" href="popup.css"></head>
 <body>
-<header><span class="logo" aria-hidden="true"><svg width="29" height="29" viewBox="0 0 30 30"><path fill="currentColor" d="M3 14Q3 3 15 3H27V15Q27 27 15 27H3Z"/><path fill="#143e30" d="M11 9L21 15L11 21Z"/></svg></span> Frameleaf <button id="settings">Settings</button></header>
+<header><span class="logo" aria-hidden="true"><svg width="29" height="29" viewBox="0 0 30 30"><path fill="currentColor" d="M3 14Q3 3 15 3H27V15Q27 27 15 27H3Z"/><path fill="#143e30" d="M11 9L21 15L11 21Z"/></svg></span> Frameleaf <button id="library">Library ↗</button><button id="settings">Settings</button></header>
 <div id="panel" hidden>
+  <label>Note style <select id="style"><option value="concise">Concise</option><option value="detailed">Detailed</option><option value="revision">Revision</option><option value="interview">Interview</option></select></label>
   <label for="parent">Destination page or database ID</label>
   <input id="parent" placeholder="Use server default">
   <button id="save">Save</button>

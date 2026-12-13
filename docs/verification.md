@@ -58,3 +58,9 @@ Provider availability, regional access, model quality and real latency need sepa
 Deterministic fixtures establish boundary behavior and recovery. Assess the quality of translations, the match between captions and visuals, and long-video latency separately on real content. Duration fixtures do not measure real processing speed.
 
 To regenerate the sample screenshots, set `CAPTURE_DEMO=1` and run `python tests/browser.py`. Encode the sequence with `ffmpeg -framerate 2/3 -i docs/demo/%d.png -vf fps=24,format=yuv420p -c:v libx264 -crf 15 -movflags +faststart docs/demo.mp4`.
+
+## Library and long recording checks
+
+- Run `python -m pytest tests/test_library.py tests/test_visual.py tests/test_jobs.py tests/test_media.py`. The fixtures cover unavailable exports, page access, ZIP contents, style isolation, duplicate regeneration, segment recovery, slide quality and the final cue of a long recording.
+- Run `python tests/browser.py` to exercise navigation, keyboard focus, library filters, Markdown downloads, playlist submission and polling past a missing job using local responses.
+- For a live run compare captions with the original frames, inspect the first and last sections and measure processing time separately from video duration. Exercise the five-minute fallback with captionless audio. A finite source duration does not guarantee a successful download or that a very large outline will fit in one Notion request.
