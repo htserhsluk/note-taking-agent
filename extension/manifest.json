@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Frameleaf — Video Notes",
+  "description": "Turn a YouTube lesson into a Notion page with study notes and captioned frames from the video.",
+  "version": "1.0.0",
+  "permissions": ["identity", "storage"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": {"service_worker": "background.js"},
+  "action": {"default_title": "Frameleaf", "default_popup": "popup.html"},
+  "content_scripts": [{
+    "matches": ["https://www.youtube.com/*"],
+    "js": ["common.js","content.js"]
+  }]
+}

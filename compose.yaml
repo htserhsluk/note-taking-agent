@@ -1,0 +1,66 @@
+name: frameleaf
+x-app: &app
+  image: video-notes:local
+  env_file: .env
+  restart: unless-stopped
+  depends_on:
+    migrate: {condition: service_completed_successfully}
+    broker: {condition: service_healthy}
+    redis: {condition: service_healthy}
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment: {POSTGRES_USER: notes, POSTGRES_PASSWORD: local, POSTGRES_DB: notes}
+    volumes: [pg:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD, pg_isready, -U, notes]
+      interval: 3s
+      retries: 30
+  broker:
+    image: rabbitmq:4.4.0-management
+    hostname: broker
+    environment: {RABBITMQ_DEFAULT_USER: notes, RABBITMQ_DEFAULT_PASS: local}
+    volumes: [mq:/var/lib/rabbitmq]
+    ports: ["127.0.0.1:15672:15672"]
+    healthcheck:
+      test: [CMD, rabbitmq-diagnostics, -q, ping]
+      interval: 6s
+      retries: 30
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+  migrate:
+    image: video-notes:local
+    build: .
+    env_file: .env
+    depends_on:
+      db: {condition: service_healthy}
+    command: alembic upgrade head
+  gateway:
+    <<: *app
+    command: uvicorn notes.api:app --host 0.0.0.0 --port 8000
+    ports: ["127.0.0.1:8000:8000"]
+  relay:
+    <<: *app
+    command: python -m notes.worker
+  worker:
+    <<: *app
+    command: celery -A notes.worker:celery worker -Q stages -l INFO --concurrency=1 --without-gossip --without-mingle
+    deploy:
+      replicas: 2
+  prometheus:
+    profiles: [metrics]
+    image: prom/prometheus:v3.3.0
+    volumes: ["./monitor/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["127.0.0.1:9090:9090"]
+  grafana:
+    profiles: [metrics]
+    image: grafana/grafana:11.6.0
+    volumes: ["./monitor/datasource.yml:/etc/grafana/provisioning/datasources/notes.yml:ro"]
+    ports: ["127.0.0.1:3000:3000"]
+volumes:
+  pg:
+  mq:

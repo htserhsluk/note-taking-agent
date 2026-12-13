@@ -1,0 +1,23 @@
+# Distributing Frameleaf
+
+The extension is plain Manifest V3 JavaScript. The backend remains a separate deployment. The default package points to the user's own machine.
+
+```sh
+python tools/package.py
+python tools/package.py --gateway https://notes.example.org
+```
+
+Each invocation writes dist/frameleaf.zip with manifest.json at the root. The hosted build scopes its gateway permission to the chosen hostname. Inspect the archive and load its extracted folder in a clean profile for testing.
+
+## Before public distribution
+
+- Deploy the Compose services on a private network. Replace local database and broker passwords and update their URLs together. Persist PostgreSQL and RabbitMQ storage. Keep the database, Redis, monitoring and management ports private.
+- The supplied gateway targets a trusted single-user installation. **Do not expose it directly to the Internet.** For shared use add authenticated sessions, ownership checks on job reads, per-user quotas, retention policies and an HTTPS reverse proxy. Restrict access to metrics and documentation. A key embedded in a browser extension cannot protect paid model usage.
+- Register the release extension's own chromiumapp.org redirect with Notion. It can differ from the unpacked ID. Set the backend redirect accordingly and verify OAuth in the release build. Use separate local and release configurations.
+- Prepare original store icons, screenshots, a privacy policy, support contact and permission disclosures. Submit the hosted ZIP through the Chrome Web Store developer dashboard when ready. This project does not publish automatically.
+
+## Data flow
+
+The content script reads a video ID on click. Chrome local storage holds the Notion authorization and job history. Disconnect removes local authorization. Clear finished removes completed items from this browser. Revoke integration access in Notion to withdraw the remote grant.
+
+The backend receives a video URL, token and destination. Pending tokens are encrypted in PostgreSQL. Broker messages contain identifiers and, for dead letters, error codes. YouTube receives media requests. The model provider receives transcript chunks or audio when captions are unavailable. Notion receives the final text and images. Temporary files are scoped to each worker task. The database retains job metadata, status, warnings and page URLs after completion. Protect backups and restrict access to the host.

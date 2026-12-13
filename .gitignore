@@ -1,0 +1,11 @@
+*.[pP][dD][fF]
+.env*
+!.env.example
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.local/
+cookies.txt
+dist/
