@@ -43,18 +43,36 @@ async function account() {
 }
 async function handle(msg,sender) {
   await trusted;
+  const library=sender.url===chrome.runtime.getURL("library.html");
   if (msg.type === "submit") {
-    if (sender.origin !== "https://www.youtube.com" || !/^[\w-]{11}$/.test(msg.id)) throw new Error("Refresh YouTube.");
+    if ((!library && sender.origin !== "https://www.youtube.com") || !/^[\w-]{11}$/.test(msg.id)) throw new Error("Refresh YouTube.");
     const auth = await account();
-    const {parent,regenerate} = await store.get(["parent","regenerate"]);
+    const {parent,regenerate,style="concise"} = await store.get(["parent","regenerate","style"]);
     const job = await request("/jobs",{
       youtube_url:"https://www.youtube.com/watch?v="+msg.id,
-      regenerate:!!regenerate,notion_token:auth.access_token,notion_parent_id:parent || undefined
+      style,regenerate:!!regenerate,notion_token:auth.access_token,notion_parent_id:parent || undefined
     });
-    await store.set({["job:"+job.job_id]:{...job,created:Date.now()}});
+    await store.set({["job:"+job.job_id]:{...job,style,created:Date.now()}});
     return {ok:true,reused:job.reused};
   }
-  if (sender.url !== chrome.runtime.getURL("popup.html")) throw new Error("Unsupported action.");
+  if (library && msg.type==="preview")
+    return request("/playlist?key="+encodeURIComponent(msg.key)+"&start="+msg.start);
+  if (library && msg.type==="export") {
+    const auth=await account();
+    const res=await fetch(API+"/export",{
+      method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",
+      body:JSON.stringify({jobs:msg.jobs,archive:msg.archive,notion_token:auth.access_token}),
+      signal:AbortSignal.timeout(120000)
+    });
+    if (!res.ok) throw new Error((await res.json()).error?.message || "Export failed.");
+    if (!msg.archive) return res.json();
+    const bytes=new Uint8Array(await res.arrayBuffer());
+    let encoded="";
+    for(let i=0;i<bytes.length;i+=24576)
+      encoded+=btoa(String.fromCharCode(...bytes.subarray(i,i+24576)));
+    return {encoded};
+  }
+  if (!library && sender.url !== chrome.runtime.getURL("popup.html")) throw new Error("Unsupported action.");
   if (msg.type==="connect") {await account(); return {ok:true};}
   if (msg.type==="poll") {
     const key="job:"+msg.id;

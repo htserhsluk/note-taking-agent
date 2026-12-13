@@ -39,7 +39,18 @@ with (
     calls = []
 
     def gateway(route):
-        if route.request.method == "POST":
+        if route.request.url.endswith("/jobs/stale"):
+            route.fulfill(
+                status=404,
+                content_type="application/json",
+                body='{"error":{"message":"Missing"}}',
+            )
+            return
+        if "/playlist?" in route.request.url:
+            result = {"videos": [{"id": "ZYXWVUTSRQP", "title": "Lesson three"}]}
+        elif route.request.url.endswith("/export"):
+            result = {"notes": ["# Graphs"]}
+        elif route.request.method == "POST":
             data = route.request.post_data_json
             calls.append(data["youtube_url"])
             result = {
@@ -81,6 +92,43 @@ with (
     assert first.evaluate("link => link === document.activeElement"), (
         "polling stole focus"
     )
+    assert popup.locator("#library").count() == 1
+    dashboard = ctx.new_page()
+    dashboard.goto(origin + "/library.html")
+    dashboard.locator("#jobs article").nth(1).wait_for(timeout=5000)
+    dashboard.locator("#search").fill("abcdefghijk")
+    assert dashboard.locator("#jobs article").count() == 1
+    dashboard.locator("#jobs input").first.check()
+    with dashboard.expect_download(timeout=5000) as export:
+        dashboard.locator("#markdown").click()
+    assert export.value.path().read_text() == "# Graphs"
+    dashboard.locator("#playlist").fill(
+        "https://www.youtube.com/playlist?list=PLabcdefghijk"
+    )
+    dashboard.locator("#preview").click()
+    dashboard.get_by_text("Lesson three").wait_for(timeout=5000)
+    dashboard.locator("#queue").click()
+    dashboard.get_by_text("1 video queued").wait_for(timeout=5000)
+    assert calls[-1].endswith("ZYXWVUTSRQP")
+    if os.getenv("CAPTURE_LIBRARY"):
+        dashboard.locator("#search").fill("")
+        dashboard.screenshot(path=".local/library.png")
+    dashboard.evaluate("""chrome.storage.local.set(Object.fromEntries(
+        ['stale','four','five','six','seven','eight'].map((key,i)=>['job:'+key,
+        {job_id:key,video_id:key,status:'QUEUED',created:Date.now()+100-i}])))""")
+    popup.close()
+    dashboard.evaluate("poll()")
+    assert dashboard.evaluate(
+        "async()=>!!(await chrome.storage.local.get('job:eight'))['job:eight'].result"
+    )
+    dashboard.evaluate(
+        "chrome.storage.local.remove(['stale','four','five','six','seven','eight'].map(k=>'job:'+k))"
+    )
+    dashboard.close()
+    popup = ctx.new_page()
+    popup.goto(origin + "/popup.html")
+    popup.locator("article").nth(2).wait_for(timeout=6000)
+    popup.locator("article a").nth(2).wait_for(timeout=6000)
     popup.locator("#clear").click()
     popup.locator("article").first.wait_for(state="detached")
     popup.add_init_script("window.setTimeout=()=>0")

@@ -20,13 +20,24 @@ Install Python 3.13 and Docker Desktop with Linux containers and Compose 2.30+. 
 
 The free profile runs transcription and synthesis locally. Leave the model settings alone. YouTube, Notion and the initial downloads need Internet access. For a hosted provider instead, configure the model variables below and run `docker compose -f compose.yaml up -d --build`. Hosted calls may incur charges.
 
+## Use the library
+
+Open **Frameleaf → Library** in Chrome. The dashboard shares the popup's local history and Notion connection. Keep the tab open while submitting a playlist. Once jobs are queued, workers continue with the tab closed.
+
+- **Note style** in Settings applies to new videos and playlist submissions. Choose concise notes, a detailed explanation, revision questions or interview practice. Save the setting before submitting.
+- **Playlist preview** accepts a public YouTube link with a playlist ID. Check the titles, deselect any videos to skip and queue the selection. Use **Next 50** for the next group. Retrying a failed job uses the current settings.
+- **Library** searches titles and video IDs. Filter by saved, in progress or failed. The total time reflects the duration of saved recordings, including separate copies.
+- **Export** reads the latest text and captions from the top-level blocks of up to 20 selected Notion pages using the current connection. Choose Markdown for one document, ZIP for separate Markdown files, or **Print / PDF** and select Save as PDF. Images stay in Notion. The export includes the source and page links. Clearing finished jobs also removes their library entries from this browser.
+
+For upgrades from an earlier version, wait for pending jobs to finish, run `python tools/start.py --rebuild` and reload Frameleaf at `chrome://extensions`. Refresh open YouTube tabs. Database migrations run during startup. Existing jobs without a reuse key remain in history but cannot be matched automatically.
+
 ## Long lectures and repeat submissions
 
 When captions are unavailable, workers transcribe five-minute audio segments, checkpoint the cue list and translate segment times back to the original video clock. A retry may download the source again. Leave enough temporary disk space for the recording. Longer videos take more time and can encounter provider, broker or Notion request limits.
 
 Frameleaf samples up to 40 visual suggestions across a recording. OpenCV compares grayscale previews to reject near-duplicates, blank images and low-detail frames. If a cue falls on a transition, the worker tries nearby frames within one second and records the actual capture time. Only the original FFmpeg JPEG is uploaded. Sparse slides may be skipped. Long outlines are packed into fewer blocks to reserve space for images.
 
-Matching submissions reuse the latest running or completed job for the same video, Notion token and destination. Token rotation starts a new cache scope. Enable **Regenerate** in Settings to create a fresh page after completion, including when an earlier page was deleted. Simultaneous clicks still share an active job.
+Matching submissions reuse the latest running or completed job for the same video, style, Notion token and destination. Token rotation starts a new cache scope. Enable **Regenerate** in Settings to create a fresh page after completion, including when an earlier page was deleted. Simultaneous clicks still share an active job.
 
 ## How a lecture becomes a page
 
