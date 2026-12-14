@@ -1,6 +1,19 @@
 services:
+  gateway:
+    environment:
+      STUDY_DB: postgresql://study:local@study-db/study
+  study-db:
+    image: pgvector/pgvector:pg16
+    environment: {POSTGRES_USER: study, POSTGRES_PASSWORD: local, POSTGRES_DB: study}
+    restart: unless-stopped
+    volumes: [study_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD, pg_isready, -U, study]
+      interval: 3s
+      retries: 20
   worker:
     environment:
+      FRAMELEAF_VISION: ${FRAMELEAF_VISION:-1}
       LLM_API_KEY: local
       LLM_MODEL: qwen2.5:3b
       LLM_BASE_URL: http://local-api:8080/v1
@@ -14,6 +27,9 @@ services:
     image: ollama/ollama:latest
     restart: unless-stopped
     environment:
+      OLLAMA_KEEP_ALIVE: "${OLLAMA_KEEP_ALIVE:-10m}"
+      OLLAMA_MAX_LOADED_MODELS: "${OLLAMA_MAX_LOADED_MODELS:-2}"
+      OLLAMA_GPU_OVERHEAD: "${OLLAMA_GPU_OVERHEAD:-536870912}"
       OLLAMA_NO_CLOUD: "1"
       OLLAMA_CONTEXT_LENGTH: "8192"
       OLLAMA_NUM_PARALLEL: "1"
@@ -21,3 +37,4 @@ services:
       - local_models:/root/.ollama
 volumes:
   local_models:
+  study_data:

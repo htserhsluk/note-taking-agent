@@ -390,3 +390,66 @@ def test_long_page_keeps_every_section_and_room_for_frames():
         t["text"]["content"] for b in blocks for t in b[b["type"]]["rich_text"]
     )
     assert all(f"Part {i}" in combined for i in range(360))
+
+
+def test_long_lecture_prompt():
+    cues = [[t, f"term {t}"] for t in range(0, 6 * 3600, 2)]
+    assert media.prompt_cues([[0, "Explanation"], [4, "This graph"]]) == [
+        [0, "Explanation"],
+        [4, "This graph"],
+    ]
+    packed = media.prompt_cues(cues)
+    assert len(packed) <= len(cues) // 3
+    assert " ".join(line for _, line in packed) == " ".join(line for _, line in cues)
+    assert all(
+        line.startswith(f"term {t}") and int(line.split()[-1]) - t < 8
+        for t, line in packed
+    )
+    assert media.prompt_cues([[1, "a"], [50, "b"]]) == [[1, "a"], [50, "b"]]
+    assert media.prompt_cues([[0, "a" * 250], [1, "b" * 250]]) == [
+        [0, "a" * 250],
+        [1, "b" * 250],
+    ]
+
+
+def test_skip_unnecessary_inference(monkeypatch):
+    monkeypatch.setattr(
+        media, "local", lambda *a, **kw: pytest.fail("unnecessary vision")
+    )
+    assert (
+        media.describe("jpeg", "Time complexity is linear.")
+        == "Time complexity is linear."
+    )
+
+
+def test_caption_translation_and_fallback():
+    assert media.frame_context([[5, "यह वृत्त है"]], 5, "A circle.") == "A circle."
+    assert (
+        media.frame_context([[0, "Intro"]], 100, "Unrelated speculation")
+        == "See the linked frame."
+    )
+
+
+def test_shifted_frame_uses_actual_cue(monkeypatch):
+    j = job()
+    j.payload = {
+        "frames": [{"timestamp_sec": 5, "caption": "Guess"}],
+        "cues": [[5, "Before."], [6, "After."]],
+    }
+    monkeypatch.setattr(media, "download", lambda *a: "movie")
+    monkeypatch.setattr(media.visual, "select", lambda *a: (6, b"jpeg"))
+    media.extract(j, Session())
+    assert j.payload["frames"][0]["caption"] == "After."
+
+
+@pytest.mark.parametrize(
+    ("speech", "vision"),
+    [
+        ("A triangle.", "There is no triangle."),
+        ("This is not a triangle.", "A triangle."),
+        ("The diagram lacks a circle.", "A circle."),
+    ],
+)
+def test_no_false_positive_on_negation(monkeypatch, speech, vision):
+    monkeypatch.setattr(media, "local", lambda *a, **kw: {"response": vision})
+    assert media.describe("jpeg", speech) == speech

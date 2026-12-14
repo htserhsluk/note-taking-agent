@@ -1,10 +1,13 @@
+import asyncio
 import hmac
 import os
 import re
+from contextlib import asynccontextmanager, suppress
 from typing import Literal
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
+import psycopg
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
@@ -13,12 +16,42 @@ from pydantic import BaseModel, Field
 from redis import Redis
 from sqlalchemy import func, select, text
 
+from . import study
 from .library import router
 from .store import PROGRESS, STAGES, Job, Session, cipher
+from .study import router as study_router
 from .worker import celery
 
-app = FastAPI(title="Video Notes")
+
+def purge():
+    with study.database():
+        pass
+
+
+async def sweep():
+    while True:
+        with suppress(psycopg.Error):
+            await asyncio.to_thread(purge)
+        await asyncio.sleep(3600)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    if not os.getenv("STUDY_DB"):
+        yield
+        return
+    task = asyncio.create_task(sweep())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
+app = FastAPI(title="Video Notes", lifespan=lifespan)
 app.include_router(router)
+app.include_router(study_router)
 
 
 def error(code, message, status=400):

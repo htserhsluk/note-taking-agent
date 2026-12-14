@@ -65,19 +65,21 @@ class Export(BaseModel):
     archive: bool = False
 
 
-def markdown(token, title, vid, url):
+def page_id(url):
     match = re.search(
         r"([a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})$",
         urlsplit(url).path.rstrip("/"),
     )
     if not match:
         raise Fatal("BAD_PAGE")
-    lines = ["# " + title, "https://www.youtube.com/watch?v=" + vid, url]
+    return match[1]
+
+
+def blocks(token, url):
+    key = page_id(url)
     params = {"page_size": 100}
     while True:
-        data = notion.api(
-            token, "GET", "blocks/" + match[1] + "/children", params=params
-        )
+        data = notion.api(token, "GET", "blocks/" + key + "/children", params=params)
         for b in data["results"]:
             kind = b["type"]
             obj = b[kind]
@@ -85,15 +87,19 @@ def markdown(token, title, vid, url):
             content = "".join(t["plain_text"] for t in parts)
             if not content or content.startswith("Watch on YouTube · "):
                 continue
-            prefix = {
-                "heading_2": "## ",
-                "bulleted_list_item": "- ",
-                "image": "> ",
-            }.get(kind, "")
-            lines.append(prefix + content)
+            yield kind, content
         if not data.get("has_more"):
             break
         params["start_cursor"] = data["next_cursor"]
+
+
+def markdown(token, title, vid, url):
+    lines = ["# " + title, "https://www.youtube.com/watch?v=" + vid, url]
+    for kind, content in blocks(token, url):
+        prefix = {"heading_2": "## ", "bulleted_list_item": "- ", "image": "> "}.get(
+            kind, ""
+        )
+        lines.append(prefix + content)
     return "\n\n".join(lines) + "\n"
 
 

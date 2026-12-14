@@ -55,6 +55,17 @@ def healthy():
         return False
 
 
+def pull(ollama, model):
+    try:
+        subprocess.run([*ollama, "pull", model], cwd=ROOT, check=True)
+    except subprocess.CalledProcessError:
+        if model != "moondream":
+            raise
+        print(
+            "Vision download failed. Using lecture captions until the next successful download."
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -62,6 +73,9 @@ def main():
     )
     parser.add_argument(
         "--rebuild", action="store_true", help="Rebuild images after changes"
+    )
+    parser.add_argument(
+        "--no-prewarm", action="store_true", help="Load models on first use"
     )
     args = parser.parse_args()
     initialize(ROOT)
@@ -89,10 +103,29 @@ def main():
     run("up", "-d", "--no-build", "ollama", "local-api")
     ollama = [*cmd, "exec", "-T", "ollama", "ollama"]
     wait(lambda: available([*ollama, "list"]), "Ollama")
-    if not available([*ollama, "show", "qwen2.5:3b"]):
-        subprocess.run([*ollama, "pull", "qwen2.5:3b"], cwd=ROOT, check=True)
+    config = json.loads(
+        subprocess.check_output([*cmd, "config", "--format", "json"], cwd=ROOT)
+    )
+    models = ["qwen2.5:3b", "all-minilm"]
+    if config["services"]["worker"]["environment"].get("FRAMELEAF_VISION") == "1":
+        models.append("moondream")
+    for model in models:
+        if not available([*ollama, "show", model]):
+            pull(ollama, model)
     run("up", "-d", "--no-build")
     wait(healthy, "Gateway")
+    if not args.no_prewarm:
+        try:
+            run(
+                "exec",
+                "-T",
+                "gateway",
+                "python",
+                "-c",
+                "from notes.ollama import local; local('embed',model='all-minilm',input=['warmup']); local('generate',model='qwen2.5:3b',prompt='',stream=False)",
+            )
+        except subprocess.CalledProcessError:
+            print("Prewarm failed. Models will load on demand.")
     print(
         "Frameleaf is ready at http://127.0.0.1:8000. Open the Chrome extension to connect Notion."
     )
