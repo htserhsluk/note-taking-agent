@@ -249,8 +249,9 @@ def answer(question, sources, history=()):
         return empty
     cited = [sources[i - 1] for i in dict.fromkeys(ids)]
     # An ID alone cannot verify generated claims. Show only source text.
-    if any(text.strip() == source["text"].strip() for source in cited):
-        return {"answer": text.strip(), "sources": cited}
+    matches = [source for source in cited if text.strip() == source["text"].strip()]
+    if matches:
+        return {"answer": text.strip(), "sources": matches}
     terms = set(re.findall(r"\w{4,}", " ".join([question, *history]).casefold()))
     terms -= {
         "what",
@@ -382,6 +383,8 @@ def run(action, body):
     token = body.notion_token.get_secret_value()
     if not re.fullmatch(r"[!-~]{1,4096}", token):
         raise Fatal("TOKEN")
+    scope = owner(body)
+    expected = revision(scope) if action == "index" else None
     pages = {}
     with Session() as s:
         for key in body.jobs:
@@ -394,8 +397,6 @@ def run(action, body):
                 "video": job.video_id,
                 "page": job.result["notion_page_url"],
             }
-    scope = owner(body)
-    expected = revision(scope) if action == "index" else None
     # Recheck access on each read, including after an account change.
     for page in pages.values():
         meta = notion.api(token, "GET", "pages/" + library.page_id(page["page"]))

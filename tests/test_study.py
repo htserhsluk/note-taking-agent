@@ -245,3 +245,56 @@ def test_vision_fallback(monkeypatch):
     media.extract(j, None)
     assert j.payload["frames"][0]["caption"] == "Lecture"
     assert warnings == [("VISION_UNAVAILABLE", 5)]
+
+
+def test_mixed_citations(monkeypatch):
+    sources = [{"text": "Unrelated."}, {"text": "Length is preserved."}]
+    monkeypatch.setattr(
+        study, "generate", lambda *a: {"answer": sources[1]["text"], "sources": [1, 2]}
+    )
+    assert study.answer("What stays the same?", sources)["sources"] == sources[1:]
+
+
+def test_clear_during_lookup(monkeypatch):
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    generation = [0]
+    monkeypatch.setattr(study, "revision", lambda _: generation[0])
+
+    def get(*args):
+        generation[0] += 1
+        return SimpleNamespace(
+            video_title="Vectors",
+            video_id="abcdefghijk",
+            result={"notion_page_url": "https://notion.so/" + "a" * 32},
+        )
+
+    @contextmanager
+    def lookup():
+        yield SimpleNamespace(get=get)
+
+    def replace(scope, updates, expected):
+        if expected != generation[0]:
+            raise study.Cleared
+
+    monkeypatch.setattr(study, "Session", lookup)
+    monkeypatch.setattr(study, "replace", replace)
+    monkeypatch.setattr(study.notion, "api", lambda *a, **kw: {"results": []})
+    with pytest.raises(study.Cleared):
+        study.run("index", study.Study(**body))
+
+
+def test_optional_download(monkeypatch, capsys):
+    import subprocess
+
+    from tools import start
+
+    def unavailable(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, "pull")
+
+    monkeypatch.setattr(start.subprocess, "run", unavailable)
+    start.pull(["ollama"], "moondream")
+    assert "caption" in capsys.readouterr().out
+    with pytest.raises(subprocess.CalledProcessError):
+        start.pull(["ollama"], "all-minilm")

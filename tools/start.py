@@ -55,6 +55,17 @@ def healthy():
         return False
 
 
+def pull(ollama, model):
+    try:
+        subprocess.run([*ollama, "pull", model], cwd=ROOT, check=True)
+    except subprocess.CalledProcessError:
+        if model != "moondream":
+            raise
+        print(
+            "Vision download failed. Using lecture captions until the next successful download."
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -100,7 +111,7 @@ def main():
         models.append("moondream")
     for model in models:
         if not available([*ollama, "show", model]):
-            subprocess.run([*ollama, "pull", model], cwd=ROOT, check=True)
+            pull(ollama, model)
     run("up", "-d", "--no-build")
     wait(healthy, "Gateway")
     if not args.no_prewarm:
