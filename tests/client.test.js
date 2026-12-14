@@ -38,3 +38,10 @@ test("quiz choices cannot include words visible in the blank",()=>{
     assert.ok(card.options.includes(card.answer));
   }
 });
+
+test("identical blanks cannot have conflicting scored answers",()=>{
+  const cards=makeCards([{text:"Mercury is a planet."},{text:"Jupiter is a planet."},{text:"Rotation preserves length."}]);
+  for (const card of cards.filter(c=>c.prompt.includes("planet"))) {
+    assert.deepEqual(card.options,[]);
+  }
+});

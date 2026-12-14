@@ -18,7 +18,20 @@ function makeCards(sources) {
       && text.toLowerCase().split(word.toLowerCase()).length===2);
     if (answer) cards.push({source,answer,prompt:text.replace(answer,"____")});
   }
+  // Keep ambiguous blanks available for self-review only.
+  const normalize = text => text.normalize("NFKC").toLowerCase().replace(/[\s\p{P}]+/gu," ").trim();
+  const answers = new Map();
   for (const card of cards) {
+    const key = normalize(card.prompt.replace("____", " BLANK "));
+    if (!answers.has(key)) answers.set(key,new Set());
+    answers.get(key).add(card.answer.toLowerCase());
+  }
+  for (const card of cards) {
+    const key = normalize(card.prompt.replace("____", " BLANK "));
+    if (answers.get(key).size>1) {
+      card.options=[];
+      continue;
+    }
     const options = new Map([[card.answer.toLowerCase(),card.answer]]);
     for (const other of cards) {
       const key = other.answer.toLowerCase();

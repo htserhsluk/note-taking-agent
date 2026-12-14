@@ -405,7 +405,8 @@ def describe(jpeg, context):
     if image and (shape := visual.simple_shape(image)):
         return f"On screen: {shape} • Lecture: {context}"
     terms = set(re.findall(r"[a-z]+", context.lower()))
-    if terms.isdisjoint(VISUAL_TERMS):
+    negative = r"\b(?:no|not|none|neither|nor|without|never|absent|missing|lack(?:s|ing)?|cannot|exclude[ds]?)\b|n[’\x27]t\b"
+    if terms.isdisjoint(VISUAL_TERMS) or re.search(negative, context, re.IGNORECASE):
         return context
     result = local(
         "generate",
@@ -420,6 +421,8 @@ def describe(jpeg, context):
     if not isinstance(text, str) or not text.strip():
         raise ValueError("No description")
     # A classifier can suggest a topic, but cannot supply a new factual claim.
+    if re.search(negative, text, re.IGNORECASE):
+        return context
     common = set(re.findall(r"[a-z]+", text.lower())) & terms
     matched = [tag for tag in VISUAL_TERMS if tag in common]
     if not matched:
@@ -505,7 +508,7 @@ def extract(j, s):
                     jpeg = base64.b64encode(image).decode()
                     finish()
                     pending = None
-                    context = frame_context(cues, ts, frame["caption"])
+                    context = frame_context(cues, actual, frame["caption"])
                     target = {
                         **frame,
                         "caption": context,

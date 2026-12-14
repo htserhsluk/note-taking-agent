@@ -428,3 +428,28 @@ def test_caption_translation_and_fallback():
         media.frame_context([[0, "Intro"]], 100, "Unrelated speculation")
         == "See the linked frame."
     )
+
+
+def test_shifted_frame_uses_actual_cue(monkeypatch):
+    j = job()
+    j.payload = {
+        "frames": [{"timestamp_sec": 5, "caption": "Guess"}],
+        "cues": [[5, "Before."], [6, "After."]],
+    }
+    monkeypatch.setattr(media, "download", lambda *a: "movie")
+    monkeypatch.setattr(media.visual, "select", lambda *a: (6, b"jpeg"))
+    media.extract(j, Session())
+    assert j.payload["frames"][0]["caption"] == "After."
+
+
+@pytest.mark.parametrize(
+    ("speech", "vision"),
+    [
+        ("A triangle.", "There is no triangle."),
+        ("This is not a triangle.", "A triangle."),
+        ("The diagram lacks a circle.", "A circle."),
+    ],
+)
+def test_no_false_positive_on_negation(monkeypatch, speech, vision):
+    monkeypatch.setattr(media, "local", lambda *a, **kw: {"response": vision})
+    assert media.describe("jpeg", speech) == speech
