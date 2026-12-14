@@ -45,3 +45,9 @@ test("identical blanks cannot have conflicting scored answers",()=>{
     assert.deepEqual(card.options,[]);
   }
 });
+
+test("queue controls distinguish paused, interrupted and cancelled jobs",()=>{
+  assert.match(label({status:"TRANSCRIBING",paused:true}),/Paused/);
+  assert.match(label({status:"SUMMARIZING",paused:true,recovery:"NETWORK"}),/Interrupted/);
+  assert.match(label({status:"CANCELLED"}),/Cancelled/);
+});

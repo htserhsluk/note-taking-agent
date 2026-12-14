@@ -72,3 +72,8 @@ With `TEST_POSTGRES=1`, `python -m pytest tests/test_study.py` starts an isolate
 To check the live models, index a saved lecture and search for a paraphrase of a known fact. Verify the answer and open its source. Try a topic absent from the lecture. Refresh after editing in Notion. Clear the local study data and confirm search no longer returns the excerpt.
 
 Select a transcript retention period and refresh. Find an exact term from the spoken lecture, then ask a follow-up. Confirm that New chat clears the thread. Try each quiz difficulty and check the explanation against its source. Refresh with Notes only and verify transcript-only passages disappear. Generate a fresh video note with a diagram and compare the on-screen description with the screenshot.
+
+
+## Queue controls
+
+Submit several videos, wait for confirmation and close the Library. Reopen it and pause a video before publication. Confirm progress stops, prioritize a waiting job, then resume the paused one. Cancel a different job and verify it appears under Cancelled. The isolated stack suite blocks two fixture requests while pausing and cancelling, then checks the resulting Notion publication counts. The Chromium suite checks batch submission, pause and resume with mock requests.

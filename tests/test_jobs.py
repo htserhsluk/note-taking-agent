@@ -134,3 +134,115 @@ def test_failed_jobs_do_not_block_retries():
     with Session.begin() as s:
         s.get(Job, key).status = "FAILED"
     assert submit() != key
+
+
+def batch():
+    return client.post(
+        "/jobs/batch",
+        json={
+            "notion_token": "secret",
+            "videos": ["abcdefghijk", "ZYXWVUTSRQP", "abcdefghijk"],
+        },
+    )
+
+
+def control(job, action):
+    return client.post(
+        "/jobs/" + job["job_id"] + "/control",
+        json={"action": action, "control_key": job["control_key"]},
+    )
+
+
+def test_batch_and_controls(monkeypatch):
+    assert (
+        client.post(
+            "/jobs/batch",
+            json={"notion_token": "secret", "videos": ["abcdefghijk", "bad"]},
+        ).status_code
+        == 400
+    )
+    assert batch().status_code == 202
+    a, b = batch().json()["jobs"]
+    assert a["reused"] and b["reused"] and a["video_id"] == "abcdefghijk"
+    assert control({**a, "control_key": b["control_key"]}, "cancel").status_code == 403
+    assert control(a, "pause").json()["paused"]
+    worker.run(a["job_id"], 0)
+    assert control(a, "resume").json()["status"] == "QUEUED"
+    assert control(a, "prioritize").json()["priority"] == 1
+    sent = []
+    monkeypatch.setattr(
+        worker.stage, "apply_async", lambda args, queue: sent.append(args)
+    )
+    assert worker.dispatch() and sent == [[a["job_id"], 2]]
+    assert control(a, "cancel").json()["status"] == "CANCELLED"
+    worker.run(*sent[0])
+    with Session() as s:
+        j = s.get(Job, a["job_id"])
+        assert not j.token and not j.payload and j.finished and j.due is None
+    assert batch().json()["jobs"][0]["job_id"] != a["job_id"]
+    assert "control_key" not in client.get("/jobs/" + a["job_id"]).json()
+
+
+def test_publish_is_locked():
+    key = client.post("/jobs", json=data).json()
+    with Session.begin() as s:
+        s.get(Job, key["job_id"]).status = "PUBLISHING"
+    for action in ["cancel", "pause", "prioritize"]:
+        assert control(key, action).status_code == 409
+
+
+def test_checkpoint_recovery(monkeypatch):
+    job = client.post("/jobs", json={**data, "recover": True}).json()
+    key = job["job_id"]
+    worker.run(key, 0)
+
+    def fail(j, s):
+        j.duration_sec = 600
+        j.checkpoint(s, audio_offset=300, audio_cues=[[0, "hello"]])
+        raise Retry("NETWORK")
+
+    monkeypatch.setattr(worker, "perform", fail)
+    for i in range(1, 4):
+        worker.run(key, i)
+    out = client.get("/jobs/" + key).json()
+    assert out["paused"] and out["recovery"] == "NETWORK" and 10 < out["progress"] < 35
+    assert not control(job, "resume").json()["paused"]
+    with Session() as s:
+        j = s.get(Job, key)
+        assert j.payload["audio_offset"] == 300 and j.attempts == 0 and j.due
+
+
+def test_stale_commit_after_cancel():
+    from sqlalchemy.orm.exc import StaleDataError
+
+    job = client.post("/jobs", json=data).json()
+    with Session() as s:
+        stale = s.get(Job, job["job_id"])
+        assert control(job, "cancel").is_success
+        with pytest.raises(StaleDataError):
+            stale.checkpoint(s, sections=["must not return"])
+
+
+def test_poll_does_not_read_checkpoint_blobs():
+    from sqlalchemy import event
+
+    key = submit()
+    with Session() as s:
+        j = s.get(Job, key)
+        j.status = "TRANSCRIBING"
+        j.duration_sec = 900
+        j.checkpoint(s, audio_offset=300)
+    statements = []
+
+    def capture(conn, cursor, statement, *args):
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        status = client.get("/jobs/" + key).json()
+        assert 10 < status["progress"] < 35
+        assert all(
+            "jobs.payload" not in sql and "jobs.token" not in sql for sql in statements
+        )
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)

@@ -50,3 +50,12 @@ article[data-state=error] p{color:#974221}
 
 #desk select{font:inherit;color:inherit;background:white;border:1px solid #bccdc5;padding:9px;border-radius:9px}
 #results section + strong{display:block;padding-top:16px;border-top:1px solid #bccdc5}
+
+#jobs progress{display:block;width:min(100%,340px);height:8px;margin-top:9px;accent-color:#247553}
+#jobs .controls{display:flex;gap:6px;flex-wrap:wrap}
+#jobs .controls button{font-size:13px;padding:7px 10px}
+#jobs .controls button:last-child{color:#993a22}
+#jobs article[data-state=paused]{background:#fffbef;border-color:#e5d6af}
+#jobs article[data-state=paused] progress{accent-color:#ac7512}
+#jobs article[data-state=cancelled]{background:#eff3ef}
+@media(max-width:680px){#jobs article{flex-wrap:wrap}#jobs .controls{width:100%;margin-left:30px}}

@@ -16,6 +16,9 @@ db = Redis.from_url(os.environ["REDIS_URL"], decode_responses=True)
 
 
 def metadata(j, **kw):
+    if j.video_id.startswith("hold"):
+        db.set("waiting:" + j.id, 1, ex=90)
+        db.blpop("release:" + j.id, timeout=45)
     if j.video_id.startswith("private"):
         raise Retry("VIDEO_UNAVAILABLE")
     return {

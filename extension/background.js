@@ -50,10 +50,23 @@ async function handle(msg,sender) {
     const {parent,regenerate,style="concise"} = await store.get(["parent","regenerate","style"]);
     const job = await request("/jobs",{
       youtube_url:"https://www.youtube.com/watch?v="+msg.id,
-      style,regenerate:!!regenerate,notion_token:auth.access_token,notion_parent_id:parent || undefined
+      style,recover:true,regenerate:!!regenerate,notion_token:auth.access_token,notion_parent_id:parent || undefined
     });
     await store.set({["job:"+job.job_id]:{...job,style,created:Date.now()}});
     return {ok:true,reused:job.reused};
+  }
+  if (library && msg.type==="batch") {
+    const auth=await account();
+    const {parent,regenerate,style="concise"}=await store.get(["parent","regenerate","style"]);
+    const {jobs}=await request("/jobs/batch", {
+      videos:msg.videos,style,recover:true,regenerate:!!regenerate,
+      notion_token:auth.access_token,notion_parent_id:parent || undefined
+    });
+    const created=Date.now();
+    await store.set(Object.fromEntries(jobs.map((job,i)=>[
+      "job:"+job.job_id,{...job,style,created:created-i}
+    ])));
+    return {count:jobs.length,reused:jobs.filter(j=>j.reused).length};
   }
   if (library && msg.type==="preview")
     return request("/playlist?key="+encodeURIComponent(msg.key)+"&start="+msg.start);
@@ -74,14 +87,19 @@ async function handle(msg,sender) {
   }
   if (!library && sender.url !== chrome.runtime.getURL("popup.html")) throw new Error("Unsupported action.");
   if (msg.type==="connect") {await account(); return {ok:true};}
-  if (msg.type==="poll") {
+  if (msg.type==="poll" || (library && msg.type==="control")) {
+    return navigator.locks.request("queue:"+msg.id,async()=>{
     const key="job:"+msg.id;
     const saved=(await store.get(key))[key];
     if (!saved) return {};
-    const status=await request("/jobs/"+msg.id);
+    const path="/jobs/"+encodeURIComponent(msg.id);
+    const status=msg.type==="control"
+      ? await request(path+"/control",{action:msg.action,control_key:saved.control_key})
+      : await request(path);
     const job={...saved,...status};
     await store.set({[key]:job});
     return {job};
+    });
   }
   throw new Error("Unsupported action.");
 }

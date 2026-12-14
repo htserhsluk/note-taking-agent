@@ -38,6 +38,8 @@ with (
     )
     calls = []
 
+    batch_state = {"status": "QUEUED"}
+
     def gateway(route):
         if route.request.url.endswith("/jobs/stale"):
             route.fulfill(
@@ -77,6 +79,33 @@ with (
             }
         elif "/playlist?" in route.request.url:
             result = {"videos": [{"id": "ZYXWVUTSRQP", "title": "Lesson three"}]}
+        elif route.request.method == "POST" and route.request.url.endswith(
+            "/jobs/batch"
+        ):
+            videos = route.request.post_data_json["videos"]
+            assert videos == ["ZYXWVUTSRQP"]
+            calls.extend(videos)
+            result = {
+                "jobs": [
+                    {
+                        "job_id": "batch",
+                        "control_key": "cap",
+                        "video_id": videos[0],
+                        "status": "QUEUED",
+                    }
+                ]
+            }
+        elif route.request.url.endswith("/jobs/batch/control"):
+            command = route.request.post_data_json
+            assert command["control_key"] == "cap"
+            result = {
+                "paused": command["action"] == "pause",
+                "status": "QUEUED",
+                "progress": 0,
+            }
+            batch_state.update(result)
+        elif route.request.url.endswith("/jobs/batch") and batch_state:
+            result = batch_state
         elif route.request.url.endswith("/export"):
             result = {"notes": ["# Graphs"]}
         elif route.request.method == "POST":
@@ -188,6 +217,12 @@ with (
     dashboard.locator("#queue").click()
     dashboard.get_by_text("1 video queued").wait_for(timeout=5000)
     assert calls[-1].endswith("ZYXWVUTSRQP")
+    dashboard.locator("#search").fill("ZYXWVUTSRQP")
+    dashboard.get_by_role("button", name="Pause", exact=True).click(timeout=3000)
+    dashboard.get_by_role("button", name="Resume", exact=True).click(timeout=3000)
+    dashboard.get_by_role("button", name="Pause", exact=True).wait_for(timeout=3000)
+    dashboard.locator("#search").fill("")
+    batch_state.clear()
     if os.getenv("CAPTURE_LIBRARY"):
         dashboard.locator("#search").fill("")
         dashboard.screenshot(path=".local/library.png")

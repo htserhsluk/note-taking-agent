@@ -4,8 +4,10 @@ import time
 
 from celery import Celery
 from kombu import Queue
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session as DbSession
+from sqlalchemy.orm import load_only
+from sqlalchemy.orm.exc import StaleDataError
 
 from .store import STAGES, Fatal, Job, Retry, Session, engine
 
@@ -43,8 +45,11 @@ def advance(j, s):
             j.status = "COMPLETED_WITH_WARNINGS" if j.warnings else "COMPLETED"
         else:
             j.status = STAGES[STAGES.index(j.status) + 1]
+        j.units = j.total = 0
         j.attempts = 0
         j.due = now()
+    except StaleDataError:
+        raise
     except Exception as exc:  # noqa: BLE001 - Classify provider failures without logging request data.
         known = isinstance(exc, (Retry, Fatal))
         code = str(exc) if known else "PROCESSING_ERROR"
@@ -52,7 +57,21 @@ def advance(j, s):
             "job=%s stage=%s code=%s kind=%s", j.id, j.status, code, type(exc).__name__
         )
         j.attempts += 1
-        if isinstance(exc, Fatal) or j.attempts >= limit:
+        if (
+            j.recover
+            and isinstance(exc, Retry)
+            and j.attempts >= limit
+            and j.status != "PUBLISHING"
+            and (
+                j.payload.get("audio_offset")
+                or j.payload.get("cues")
+                or j.payload.get("sections")
+            )
+        ):
+            j.paused = True
+            j.recovery = code
+            j.due = None
+        elif isinstance(exc, Fatal) or j.attempts >= limit:
             j.error = {"code": code, "stage": j.status}
             j.status = "FAILED" if isinstance(exc, Fatal) else "DEAD_LETTERED"
             j.due = now()
@@ -81,8 +100,11 @@ def run(key, generation):
             )
         try:
             j = s.get(Job, key)
-            if j and j.generation == generation and j.status in STAGES:
+            if j and not j.paused and j.generation == generation and j.status in STAGES:
                 advance(j, s)
+        except StaleDataError:
+            # A control request won the race. Its newer generation owns the job.
+            s.rollback()
         finally:
             s.rollback()
             if pg:
@@ -105,10 +127,29 @@ def stage(self, key, generation):
 
 def dispatch():
     with Session.begin() as s:
+        # Keep waiting jobs in Postgres so reprioritization still works when
+        # both workers are occupied. RabbitMQ owns only the in-flight stages.
+        active = s.scalar(
+            select(func.count())
+            .select_from(Job)
+            .where(Job.status.in_(STAGES), Job.due.is_(None), Job.paused.is_(False))
+        )
+        allowed = (
+            ["DEAD_LETTERED"]
+            if active >= max(1, int(os.getenv("QUEUE_SLOTS", "2")))
+            else [*STAGES, "DEAD_LETTERED"]
+        )
         j = s.scalar(
             select(Job)
-            .where(Job.due <= time.time())
-            .order_by(Job.due)
+            .options(
+                load_only(
+                    Job.id, Job.status, Job.due, Job.generation, Job.video_id, Job.error
+                )
+            )
+            .where(
+                Job.due <= time.time(), Job.paused.is_(False), Job.status.in_(allowed)
+            )
+            .order_by(Job.priority.desc(), Job.due, Job.id)
             .limit(1)
             .with_for_update(skip_locked=True)
         )

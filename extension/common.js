@@ -19,6 +19,8 @@ const problems = {
   CHECK_NOTION_BEFORE_REPLAY: "Check Notion before trying again."
 };
 function label(job) {
+  if(job.status==="CANCELLED") return "Cancelled";
+  if(job.paused) return (job.recovery?"Interrupted":"Paused")+" · "+steps[job.status];
   if (job.retry_at > Date.now()/1000) return "Waiting to retry · " + steps[job.status];
   if (job.status === "COMPLETED_WITH_WARNINGS") return "Done with warnings";
   if (job.status === "DEAD_LETTERED") return "Retry limit reached";

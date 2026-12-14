@@ -31,6 +31,7 @@ function card(job) {
     link.rel="noopener noreferrer";
   } else if(!job.error) {
     add(row,"span",(job.progress || 0)+"%");
+    if(job.paused) add(item,"p","Open Library to resume or cancel.");
     const bar=add(item,"progress","");
     bar.max=100;
     bar.value=job.progress || 0;

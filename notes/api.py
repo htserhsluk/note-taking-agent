@@ -2,8 +2,9 @@ import asyncio
 import hmac
 import os
 import re
+import time
 from contextlib import asynccontextmanager, suppress
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
@@ -15,10 +16,11 @@ from prometheus_client import CollectorRegistry, Gauge, generate_latest
 from pydantic import BaseModel, Field
 from redis import Redis
 from sqlalchemy import func, select, text
+from sqlalchemy.orm import defer
 
 from . import study
 from .library import router
-from .store import PROGRESS, STAGES, Job, Session, cipher
+from .store import STAGES, Job, Session, cipher
 from .study import router as study_router
 from .worker import celery
 
@@ -67,12 +69,27 @@ async def invalid(request: Request, exc):
     )
 
 
-class Submission(BaseModel):
-    youtube_url: str = Field(max_length=2048)
+class Options(BaseModel):
+    recover: bool = False
     notion_token: str = Field(min_length=1, max_length=4096)
     notion_parent_id: UUID | None = None
     regenerate: bool = False
     style: Literal["concise", "detailed", "revision", "interview"] = "concise"
+
+
+class Submission(Options):
+    youtube_url: str = Field(max_length=2048)
+
+
+class Batch(Options):
+    videos: list[
+        Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{11}$", max_length=11)]
+    ] = Field(min_length=1, max_length=50)
+
+
+class Control(BaseModel):
+    control_key: str = Field(pattern=r"^[a-f0-9]{64}$")
+    action: Literal["pause", "resume", "cancel", "prioritize", "normal"]
 
 
 def video_id(url):
@@ -99,6 +116,39 @@ def submit(body: Submission, response: Response):
         vid = video_id(body.youtube_url)
     except ValueError:
         return error("INVALID_URL", "Use a YouTube watch or share link.")
+    response.headers["Cache-Control"] = "no-store"
+    result = enqueue(body, [vid])
+    if not isinstance(result, list):
+        return result
+    response.headers["Location"] = "/jobs/" + result[0]["job_id"]
+    return result[0]
+
+
+def sign(value):
+    return hmac.digest(os.environ["TOKEN_KEY"].encode(), value.encode(), "sha256").hex()
+
+
+def details(j):
+    return {
+        "job_id": j.id,
+        "video_id": j.video_id,
+        "status": j.status,
+        "paused": j.paused,
+        "priority": j.priority,
+        "recovery": j.recovery,
+        "progress": j.progress,
+        "units": j.units,
+        "total": j.total,
+        "video_title": j.video_title,
+        "duration_sec": j.duration_sec,
+        "retry_at": j.retry_at,
+        "result": j.result,
+        "warnings": j.warnings,
+        "error": j.error,
+    }
+
+
+def enqueue(body, videos):
     if not re.fullmatch(r"[!-~]+", body.notion_token):
         return error("INVALID_TOKEN", "Reconnect Notion.")
     try:
@@ -107,63 +157,97 @@ def submit(body: Submission, response: Response):
         return error(
             "NO_PARENT", "Configure a default Notion page or provide a destination."
         )
-    key = str(uuid4())
-    fingerprint = hmac.digest(
-        os.environ["TOKEN_KEY"].encode(),
-        (
-            f"{vid}:{parent}:{body.notion_token}"
-            if body.style == "concise"
-            else f"{body.style}:{vid}:{parent}:{body.notion_token}"
-        ).encode(),
-        "sha256",
-    ).hex()
+    prefix = "" if body.style == "concise" else body.style + ":"
+    fingerprints = {
+        vid: sign(f"{prefix}{vid}:{parent}:{body.notion_token}") for vid in videos
+    }
+    jobs = []
     with Session.begin() as s:
+        # Lock overlapping playlists in a consistent order, then insert in user order.
         if s.get_bind().dialect.name == "postgresql":
-            s.execute(
-                text("select pg_advisory_xact_lock(hashtextextended(:key,1))"),
-                {"key": fingerprint},
+            for fingerprint in sorted(fingerprints.values()):
+                s.execute(
+                    text("select pg_advisory_xact_lock(hashtextextended(:key,1))"),
+                    {"key": fingerprint},
+                )
+        for vid, fingerprint in fingerprints.items():
+            j = s.scalar(
+                select(Job)
+                .where(
+                    Job.reuse_key == fingerprint,
+                    Job.status.not_in(["CANCELLED", "FAILED", "DEAD_LETTERED"]),
+                )
+                .order_by(Job.created.desc())
+                .limit(1)
             )
-        latest = s.scalar(
-            select(Job)
-            .where(
-                Job.reuse_key == fingerprint,
-                Job.status.not_in(["FAILED", "DEAD_LETTERED"]),
+            reused = bool(
+                j and (j.status in STAGES or (j.result and not body.regenerate))
             )
-            .order_by(Job.created.desc())
-            .limit(1)
-        )
-        if latest and (
-            latest.status in STAGES or (latest.result and not body.regenerate)
-        ):
-            response.headers["Location"] = "/jobs/" + latest.id
-            return {
-                "job_id": latest.id,
-                "video_id": vid,
-                "status": latest.status,
-                "reused": True,
-                "video_title": latest.video_title,
-                "duration_sec": latest.duration_sec,
-                "progress": PROGRESS.get(latest.status, 100),
-                "result": latest.result,
-                "warnings": latest.warnings,
-            }
-        s.add(
-            Job(
-                id=key,
-                reuse_key=fingerprint,
-                payload={"style": body.style},
-                video_id=vid,
-                parent=str(parent),
-                token=cipher.encrypt(body.notion_token.encode()).decode(),
+            if not reused:
+                j = Job(
+                    id=str(uuid4()),
+                    reuse_key=fingerprint,
+                    recover=body.recover,
+                    payload={"style": body.style},
+                    video_id=vid,
+                    parent=str(parent),
+                    token=cipher.encrypt(body.notion_token.encode()).decode(),
+                )
+                s.add(j)
+                s.flush()
+            jobs.append(
+                {**details(j), "reused": reused, "control_key": sign("control:" + j.id)}
             )
-        )
-    response.headers["Location"] = "/jobs/" + key
-    return {"job_id": key, "status": "QUEUED", "video_id": vid}
+    return jobs
+
+
+@app.post("/jobs/batch", status_code=202)
+def batch(body: Batch, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    result = enqueue(body, body.videos)
+    return {"jobs": result} if isinstance(result, list) else result
+
+
+@app.post("/jobs/{key}/control")
+def control(key: str, body: Control):
+    if not hmac.compare_digest(body.control_key, sign("control:" + key)):
+        return error("DENIED", "This browser cannot control that job.", 403)
+    with Session.begin() as s:
+        j = s.get(Job, key, with_for_update=True)
+        if not j:
+            return error("NOT_FOUND", "Job not found.", 404)
+        if j.status not in STAGES or j.status == "PUBLISHING":
+            return error(
+                "LOCKED", "Publishing or finished jobs cannot be changed.", 409
+            )
+        if body.action in {"prioritize", "normal"}:
+            j.priority = int(body.action == "prioritize")
+        elif body.action == "cancel":
+            j.generation += 1
+            j.status = "CANCELLED"
+            j.error = {"code": "CANCELLED"}
+            j.finished = time.time()
+            j.paused = False
+            j.payload = {}
+            j.token = ""
+            j.due = j.retry_at = j.recovery = None
+        elif body.action == "pause" and not j.paused:
+            j.generation += 1
+            j.paused = True
+            j.due = None
+        elif body.action == "resume" and j.paused:
+            j.generation += 1
+            j.paused = False
+            if j.recovery:
+                j.attempts = 0
+                j.recovery = None
+            j.due = max(time.time(), j.retry_at or 0)
+        return details(j)
 
 
 def lookup(key, results):
     with Session() as s:
-        j = s.get(Job, key)
+        j = s.get(Job, key, options=[defer(Job.payload), defer(Job.token)])
         if not j:
             return error("NOT_FOUND", "Job not found.", 404)
         if results and j.status in STAGES:
@@ -175,13 +259,7 @@ def lookup(key, results):
             "result": j.result,
         }
         if not results:
-            out.update(
-                job_id=j.id,
-                progress=PROGRESS.get(j.status, 100),
-                video_title=j.video_title,
-                duration_sec=j.duration_sec,
-                retry_at=j.retry_at,
-            )
+            return details(j)
         return out
 
 
