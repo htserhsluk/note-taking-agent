@@ -100,6 +100,18 @@ def test_vector_isolation(monkeypatch):
             )
         assert not study.nearest(scope, ["one"], y, "C++")
         assert study.nearest(scope, ["one"], x)
+        calls = []
+        monkeypatch.setattr(
+            study, "embed", lambda lines: calls.extend(lines) or [x for _ in lines]
+        )
+        assert study.index_vectors(scope, "one", ["note", "fresh", "fresh"]) == [
+            x,
+            x,
+            x,
+        ]
+        assert calls == ["fresh"]
+        assert study.index_vectors("b" * 64, "one", ["note"]) == [x]
+        assert calls == ["fresh", "note"]
         before = study.revision(scope)
         study.erase(scope)
         with pytest.raises(study.Cleared):
@@ -182,8 +194,8 @@ def test_screenshot(monkeypatch):
 
     monkeypatch.setattr(media, "local", vision)
     assert (
-        media.describe("jpeg", "Geometry")
-        == "Vision model: A red triangle. • Lecture: Geometry"
+        media.describe("jpeg", "A triangle has three sides.")
+        == "Visual match: triangle • Lecture: A triangle has three sides."
     )
     assert calls[0]["images"] == ["jpeg"]
     assert calls[0]["options"]["num_gpu"] == 0
@@ -198,18 +210,27 @@ def test_quiz(monkeypatch):
     ]
 
     def model(path, **kw):
+        if "answers" in kw["format"]["properties"]:
+            import json
+
+            packet = json.loads(kw["messages"][1]["content"])
+            assert "answer" not in packet[0]
+            assert len(packet) == 1
+            assert kw["format"]["properties"]["answers"]["maxItems"] == len(packet)
+            choice = packet[0]["options"].index("Rotation preserves length.") + 1
+            return {"message": {"content": json.dumps({"answers": [choice]})}}
         assert "hard" in str(kw)
         assert kw["format"]["properties"]["questions"]["minItems"] >= 1
         return {
             "message": {
-                "content": '{"questions":[{"id":1,"question":"Which transformation preserves distance?","explanation":"Fact 1 provides the reason."},{"id":99,"question":"Invalid?"},{"id":2,"question":"What is shown by option 1?"},{"id":3,"question":"What travels?","explanation":"Choice 2 is correct."}]}'
+                "content": '{"questions":[{"id":1,"question":"Which transformation preserves distance?","explanation":"Length doubles every second."},{"id":99,"question":"Invalid?"},{"id":2,"question":"Why do masses repel at 90 degrees?"},{"id":2,"question":"What is shown by option 1?"},{"id":3,"question":"What travels?","explanation":"Choice 2 is correct."}]}'
             }
         }
 
     monkeypatch.setattr(study, "local", model)
     cards = study.quiz(sources, "hard")
     assert len(cards) == 1 and cards[0]["answer"] == sources[0]["text"]
-    assert cards[0]["explanation"] == "The lecture provides the reason."
+    assert cards[0]["explanation"] == sources[0]["text"]
     assert len(set(cards[0]["options"])) == 3 and cards[0]["explanation"]
 
 
@@ -234,7 +255,7 @@ def test_vision_fallback(monkeypatch):
 
     warnings = []
     j = SimpleNamespace(
-        payload={"frames": [{"timestamp_sec": 5, "caption": "Lecture"}]},
+        payload={"frames": [{"timestamp_sec": 5, "caption": "Lecture diagram"}]},
         duration_sec=60,
         warn=lambda *a: warnings.append(a),
     )
@@ -243,7 +264,7 @@ def test_vision_fallback(monkeypatch):
     monkeypatch.setattr(media.visual, "select", lambda *a: (5, b"image"))
     monkeypatch.setattr(media, "local", lambda *a, **kw: {"response": ""})
     media.extract(j, None)
-    assert j.payload["frames"][0]["caption"] == "Lecture"
+    assert j.payload["frames"][0]["caption"] == "Lecture diagram"
     assert warnings == [("VISION_UNAVAILABLE", 5)]
 
 
@@ -298,3 +319,75 @@ def test_optional_download(monkeypatch, capsys):
     assert "caption" in capsys.readouterr().out
     with pytest.raises(subprocess.CalledProcessError):
         start.pull(["ollama"], "all-minilm")
+
+
+def test_no_invented_flag(monkeypatch):
+    import base64
+
+    import cv2
+    import numpy as np
+
+    from notes import media
+
+    canvas = np.full((384, 512, 3), 255, dtype=np.uint8)
+    cv2.circle(canvas, (256, 192), 128, (0, 0, 255), -1)
+    jpeg = base64.b64encode(cv2.imencode(".jpg", canvas)[1]).decode()
+    monkeypatch.setattr(
+        media, "local", lambda *a, **kw: {"response": "A Japanese flag."}
+    )
+    assert "red circle" in media.describe(jpeg, "Geometry")
+    assert media.describe("jpeg", "Geometry") == "Geometry"
+
+
+def test_reject_ambiguous_quiz(monkeypatch):
+    cards = [
+        {
+            "prompt": "Which describes rotation?",
+            "answer": "Length is preserved.",
+            "options": ["Length is preserved.", "Light travels."],
+        }
+    ]
+    for reply in [
+        '{"answers":[0]}',
+        '{"answers":[2]}',
+        '{"answers":[true]}',
+        '{"answers":[]}',
+    ]:
+        monkeypatch.setattr(
+            study,
+            "local",
+            lambda *a, reply=reply, **kw: {"message": {"content": reply}},
+        )
+        assert study.verify_cards(cards) == []
+
+
+def test_overlap_frame_work(monkeypatch):
+    from threading import Event
+    from types import SimpleNamespace
+
+    from notes import media
+
+    second = Event()
+
+    def select(capture, ts, *args):
+        if ts == 2:
+            second.set()
+        return ts, b"jpeg"
+
+    def describe(jpeg, context):
+        assert second.wait(2)
+        return context
+
+    monkeypatch.setenv("FRAMELEAF_VISION", "1")
+    monkeypatch.setattr(media, "download", lambda *a: "movie")
+    monkeypatch.setattr(media.visual, "select", select)
+    monkeypatch.setattr(media, "describe", describe)
+    j = SimpleNamespace(
+        payload={
+            "frames": [{"timestamp_sec": ts, "caption": "Guess"} for ts in (1, 2)],
+            "cues": [[1, "First"], [2, "Second"]],
+        },
+        duration_sec=3,
+    )
+    media.extract(j, None)
+    assert [f["caption"] for f in j.payload["frames"]] == ["First Second", "Second"]

@@ -168,6 +168,9 @@ with (
     dashboard.get_by_text("Reveal answer").click(timeout=3000)
     dashboard.get_by_text("Got it", exact=True).click()
     dashboard.locator("#quiz").click()
+    dashboard.get_by_text("Using a fill-in-the-blank quiz", exact=False).wait_for(
+        timeout=3000
+    )
     dashboard.locator("#results .option").first.click(timeout=3000)
     dashboard.get_by_text("Next question").wait_for(timeout=3000)
     dashboard.on("dialog", lambda dialog: dialog.accept())

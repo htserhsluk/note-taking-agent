@@ -89,7 +89,7 @@ async function deck(sources,quiz,version,generated) {
     add(results,"h3",card.prompt);
     function next() { index++; show(); }
     function reveal() {
-      if(card.explanation) add(results,"p",card.explanation);
+      if(card.explanation) add(results,"strong","Evidence from the lecture");
       add(results,"p",card.source.text);
       cite(results,card.source);
       add(results,"div");

@@ -38,7 +38,7 @@ Select up to 20 saved lectures in **Library** and open **Study**. These tools us
 1. Click **Index / refresh** to copy the current Notion text and captions into the local study database. Refresh after editing your pages. **Notes only** is the default. Pick a retention period to add the timestamped transcript for 1 to 365 days. This fetches YouTube captions again or downloads audio for local transcription. Leave the tab open. Long lectures can take a while. Refresh with **Notes only** to remove transcripts for the selected lectures.
 2. Type a topic and choose **Search** to combine exact matches, full-text search and semantic similarity. Choose **Ask** to see an extract from a supporting source. Ask follow-ups in the same tab. **New chat** clears the thread. A timestamp opens the source video. Untimed excerpts link to Notion. If the notes lack evidence, try a narrower question or another selection.
 3. Choose **Flashcards** to fill in a missing term and reveal the source. **Again** schedules a ten-minute retry. **Got it** advances the interval through 1, 3, 7, 14, 30 and 60 days. Return to the same selection to review due cards.
-4. **Quiz** offers recall, concept and application questions with explanations and source links. If generation fails, practice uses missing terms. Scores apply to the current practice set. Quizzes leave the flashcard schedule unchanged.
+4. **Quiz** offers recall, concept and application questions with evidence and source links. A second local pass tries to solve each question with shuffled choices and no answer key. Only matching answers are kept. The explanation quotes the original source. If no questions pass, practice uses missing terms. Scores apply to the current practice set. Quizzes leave the flashcard schedule unchanged.
 5. **Clear study data** removes the entire local index and schedule for this Chrome profile. It keeps your jobs and Notion pages. Clear study data before uninstalling or resetting the browser profile.
 
 Search works on the indexed snapshot. The model can make mistakes, especially on short or non-English passages. Check its cited text. Internet access is needed to confirm Notion permissions. Model inference and vector search stay on your machine.
@@ -46,6 +46,8 @@ Search works on the indexed snapshot. The model can make mistakes, especially on
 ## Long lectures and repeat submissions
 
 When captions are unavailable, workers transcribe five-minute audio segments, checkpoint the cue list and translate segment times back to the original video clock. A retry may download the source again. Leave enough temporary disk space for the recording. Longer videos take more time and can encounter provider, broker or Notion request limits.
+
+Short fragments are grouped within eight seconds for the summary prompt. The original transcript times remain intact. Frame decoding overlaps one vision request at a time. Refreshing the study index reuses embeddings for unchanged text in the same browser profile and job. Refreshing transcripts still retrieves the current source.
 
 Frameleaf samples up to 40 visual suggestions across a recording. OpenCV compares grayscale previews to reject near-duplicates, blank images and low-detail frames. If a cue falls on a transition, the worker tries nearby frames within one second and records the actual capture time. Only the original FFmpeg JPEG is uploaded. Sparse slides may be skipped. Long outlines are packed into fewer blocks to reserve space for images.
 
@@ -68,7 +70,7 @@ flowchart LR
     R --> L[Dead letters]
 ```
 
-The gateway at `http://127.0.0.1:8000` returns immediately after recording a job. Workers use timestamped captions or transcribe the audio, summarize chunks in order, capture real frames and publish one page. The model writes English notes and suggests visuals from transcript cues. The free profile also runs Moondream on selected screenshots and separates its observations from the lecture context. If vision fails, the worker keeps the lecture caption. It can mistranslate a term or infer details absent from the image. Click a caption to check the original video at that time.
+The gateway at `http://127.0.0.1:8000` returns immediately after recording a job. Workers use timestamped captions or transcribe the audio, summarize chunks in order, capture real frames and publish one page. The model writes English notes and suggests visuals from transcript cues. The free profile measures isolated shapes with OpenCV. For more complex frames it shows only visual terms that appear in both Moondream’s output and the lecture context. English captions use nearby transcript excerpts where available. Hindi speech retains the English summary. If vision fails, the worker keeps the lecture caption. It can mistranslate a term or infer details absent from the image. Click a caption to check the original video at that time.
 
 ### Environment
 
