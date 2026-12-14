@@ -29,3 +29,10 @@ The library uses the existing Chrome storage and gateway permissions. The gatewa
 The free profile sets `STUDY_DB` on the gateway. Its separate `study-db` container has no published port. The `study_data` volume retains indexed plaintext excerpts, cue times, job identifiers, a browser key digest and 384-dimensional embeddings. The gateway uses local Ollama for both embeddings and answers. Running the base Compose file alone leaves study routes disabled.
 
 Indexing requires an explicit click. Reads use the random Chrome profile key and recheck access to all selected Notion pages. The key and hashed review schedule live in trusted Chrome storage. Clearing history or disconnecting does not erase the index. Refresh selected pages to replace stale content. Use **Clear study data** before uninstalling because losing the profile key leaves orphaned records. Protect Docker volumes and backups. This single-user gateway is intended for localhost only.
+
+
+The optional transcript setting re-fetches a lecture and stores timed excerpts beside notes. Expired transcript rows and their vectors are removed on database access, at gateway startup and hourly while it runs. Expiry does not delete notes, review schedules, backups or text already displayed in an open tab. Reindexing with a retention period restarts the clock. Prior questions stay in page memory and up to four accompany each follow-up to the local gateway. Changing selections or disconnecting clears the thread.
+
+## Local models
+
+The launcher pulls Moondream (about 1.7 GB) for screenshot descriptions. Vision uses four CPU threads and unloads after one idle minute to leave GPU memory available. The launcher preloads Qwen and all-minilm. Use `python tools/start.py --no-prewarm` to defer loading. Add `FRAMELEAF_VISION=0` to `.env` to skip the vision model. Set `OLLAMA_MAX_LOADED_MODELS` (default 2), `OLLAMA_KEEP_ALIVE` (10m) and `OLLAMA_GPU_OVERHEAD` (536870912 bytes reserved) to tune memory use. Restart with the launcher after edits. On low-memory GPUs try one loaded model, or use `--cpu`. Switching models can slow concurrent jobs.

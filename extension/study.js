@@ -3,16 +3,21 @@ const results = el("results");
 const studyStatus = text => { el("studyStatus").textContent = text; };
 const studyStorage = chrome.storage.local;
 let busy = false;
+let questions=[];
 let generation = 0;
 const studyLocal=API==="http://127.0.0.1:8000";
 if(!studyLocal) el("study").hidden=true;
 function invalidate(text="") {
   generation++;
+  questions=[];
+  el("question").value="";
   results.replaceChildren();
   studyStatus(text);
 }
 
-async function studyRequest(action) {
+async function studyRequest(action,query,version) {
+  const retention=Number(el("retention").value);
+  const difficulty=el("difficulty").value;
   if(!studyLocal) throw new Error("Study requires the local gateway.");
   const jobs = [...selected];
   if (action !== "clear") {
@@ -30,10 +35,14 @@ async function studyRequest(action) {
   if (action !== "clear") {
     const {auth}=await studyStorage.get("auth");
     if (!auth?.access_token) throw new Error("Connect Notion in the popup.");
-    Object.assign(body,{notion_token:auth.access_token,jobs,query:el("question").value.trim()});
+    Object.assign(body,{notion_token:auth.access_token,jobs,query});
+    if(action==="index") body.retention_days=retention;
+    if(action==="ask") body.history=questions.slice(-4);
+    if(action==="quiz") body.difficulty=difficulty;
+    if(version!==generation) throw new Error("Selection changed.");
   }
   const res=await fetch(API+"/study/"+action,{method:"POST",cache:"no-store",
-    headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(600000)});
+    headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(action==="index"?86400000:600000)});
   const data=await res.json();
   if (!res.ok) throw new Error(data.error?.message || "Study request failed.");
   return data;
@@ -48,9 +57,9 @@ function cite(parent,source) {
   link.rel="noopener noreferrer";
 }
 
-async function deck(sources,quiz,version) {
+async function deck(sources,quiz,version,generated) {
   const {studyProgress={}}=await studyStorage.get("studyProgress");
-  const cards = makeCards(sources);
+  const cards = generated?.length ? generated : makeCards(sources);
   for (const card of cards) {
     const bytes=new TextEncoder().encode(card.source.job+"\n"+card.source.text);
     card.id=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))).join("-");
@@ -76,9 +85,11 @@ async function deck(sources,quiz,version) {
       return;
     }
     studyStatus((quiz?"Question ":"Card ")+(index+1)+" of "+due.length);
+    if(quiz && !generated?.length) add(results,"small","Using a fill-in-the-blank quiz for this selection.");
     add(results,"h3",card.prompt);
     function next() { index++; show(); }
     function reveal() {
+      if(card.explanation) add(results,"p",card.explanation);
       add(results,"p",card.source.text);
       cite(results,card.source);
       add(results,"div");
@@ -128,11 +139,15 @@ async function study(action) {
   if (["search","ask"].includes(action) && !el("question").value.trim()) return studyStatus("Enter a topic or question.");
   busy=true;
   const version=++generation;
-  results.replaceChildren();
-  studyStatus("Working locally…");
+  const query=el("question").value.trim();
+  if(action!=="ask" || !questions.length) {
+    questions=[];
+    results.replaceChildren();
+  }
+  studyStatus(action==="index" && Number(el("retention").value) ? "Indexing transcripts locally. Keep this tab open during transcription." : "Working locally…");
   const selection=[...selected].join();
   try {
-    const data=await studyRequest(["cards","quiz"].includes(action) ? "review" : action);
+    const data=await studyRequest(action==="cards" ? "review" : action,query,version);
     if (action==="clear") {
       await navigator.locks.request("frameleaf-progress",async()=>{
         await studyStorage.set({studyProgress:{},studyReset:crypto.randomUUID()});
@@ -142,18 +157,23 @@ async function study(action) {
     if (version!==generation) return;
     if (action==="index") return studyStatus(data.count+" passages indexed. Search, ask or practice below.");
     if (selection!==[...selected].join()) return studyStatus("Selection changed. Try again.");
-    if (["cards","quiz"].includes(action)) return await deck(data.sources,action==="quiz",version);
-    if (data.answer) add(results,"h3",data.answer);
+    if (["cards","quiz"].includes(action)) return await deck(data.sources,action==="quiz",version,data.questions);
+    if (action==="ask") {
+      questions.push(query);
+      add(results,"strong",query);
+      add(results,"h3",data.answer);
+    }
     studyStatus(data.sources.length ? "Supporting passages" : "No matches. Check your selection and refresh the index.");
     for (const source of data.sources) {
       const item=add(results,"section");
       cite(item,source);
-      add(item,"p",source.text);
+      if(action!=="ask" || data.answer!==source.text) add(item,"p",source.text);
     }
   } catch(e) { if(version===generation) studyStatus(e.message); }
   finally { busy=false; }
 }
 
+el("resetChat").onclick=()=>invalidate();
 el("study").onclick=()=>{
   el("desk").hidden=!el("desk").hidden;
   el("study").setAttribute("aria-expanded",String(!el("desk").hidden));

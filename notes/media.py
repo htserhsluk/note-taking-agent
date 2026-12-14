@@ -2,14 +2,17 @@ import base64
 import json
 import math
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
 
+import httpx
 from yt_dlp import YoutubeDL
 from yt_dlp.utils import DownloadError
 
 from . import visual
+from .ollama import local
 from .remote import pace, request
 from .store import Fatal, Retry
 
@@ -84,7 +87,7 @@ def llm(endpoint, **kwargs):
 AUDIO_SECONDS = 300
 
 
-def audio_segment(audio, offset):
+def audio_segment(audio, offset, *, offline=False):
     mp3 = subprocess.run(
         [
             "ffmpeg",
@@ -111,6 +114,15 @@ def audio_segment(audio, offset):
         timeout=150,
         capture_output=True,
     ).stdout
+    if offline:
+        response = httpx.post(
+            "http://local-api:8080/v1/audio/transcriptions",
+            files={"file": ("lecture.mp3", mp3, "audio/mpeg")},
+            timeout=600,
+            trust_env=False,
+        )
+        response.raise_for_status()
+        return response.json()["segments"]
     return llm(
         "audio/transcriptions",
         data={
@@ -119,6 +131,18 @@ def audio_segment(audio, offset):
         },
         files={"file": ("lecture.mp3", mp3, "audio/mpeg")},
     )["segments"]
+
+
+def local_speech(j):
+    with tempfile.TemporaryDirectory() as d:
+        audio = Path(d) / "audio"
+        fetch(j, format="bestaudio/best", outtmpl=str(audio))
+        return [
+            (offset + seg["start"], seg["text"])
+            for offset in range(0, math.ceil(j.duration_sec), AUDIO_SECONDS)
+            for seg in audio_segment(audio, offset, offline=True)
+            if 0 <= seg["start"] < min(AUDIO_SECONDS, j.duration_sec - offset)
+        ]
 
 
 def speech(j, s):
@@ -330,6 +354,27 @@ def capture(path, ts):
     return image
 
 
+def describe(jpeg, context):
+    result = local(
+        "generate",
+        model="moondream",
+        images=[jpeg],
+        stream=False,
+        prompt="Describe this image.",
+        keep_alive="1m",
+        options={"temperature": 0, "num_predict": 70, "num_gpu": 0, "num_thread": 4},
+    )
+    text = result.get("response")
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("No description")
+    sentence = re.split(r"(?<=[.!?])\s+", text.strip(), maxsplit=1)[0]
+    if len(sentence) > 400 or (
+        result.get("done_reason") == "length" and sentence[-1] not in ".!?"
+    ):
+        raise ValueError("Incomplete description")
+    return f"Vision model: {sentence} • Lecture: {context}"
+
+
 def extract(j, s):
     frames = j.payload["frames"]
     if not frames:
@@ -343,6 +388,7 @@ def extract(j, s):
             path = None
         except (OSError, subprocess.SubprocessError):
             path = None
+        vision = os.getenv("FRAMELEAF_VISION") == "1"
         good = []
         seen = []
         frames = sorted(frames, key=lambda f: f["timestamp_sec"])
@@ -363,11 +409,24 @@ def extract(j, s):
                     j.warn("LOW_QUALITY_OR_DUPLICATE", ts)
                     continue
                 actual, image = selected
+                jpeg = base64.b64encode(image).decode()
+                if vision:
+                    try:
+                        frame = {**frame, "caption": describe(jpeg, frame["caption"])}
+                    except (
+                        httpx.HTTPError,
+                        ValueError,
+                        TypeError,
+                        KeyError,
+                        AttributeError,
+                    ):
+                        vision = False
+                        j.warn("VISION_UNAVAILABLE", ts)
                 good.append(
                     {
                         **frame,
                         "timestamp_sec": actual,
-                        "jpeg": base64.b64encode(image).decode(),
+                        "jpeg": jpeg,
                     }
                 )
             except (ValueError, OSError, subprocess.SubprocessError):

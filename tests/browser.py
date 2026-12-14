@@ -50,6 +50,10 @@ with (
             action = route.request.url.split("/")[-1]
             data = route.request.post_data_json
             assert len(data["scope"]) == 64
+            if action == "index":
+                assert data["retention_days"] == 7
+            if action == "ask" and data["query"] == "Why?":
+                assert data["history"] == ["What is preserved?"]
             if action != "clear":
                 assert data["notion_token"] == "test"
             result = {
@@ -125,6 +129,8 @@ with (
     assert dashboard.locator("#jobs article").count() == 1
     dashboard.locator("#jobs input").first.check()
     dashboard.locator("#study").click(timeout=2500)
+    assert dashboard.locator("#retention").input_value() == "0"
+    dashboard.locator("#retention").select_option("7")
     dashboard.locator("#indexNotes").click()
     dashboard.get_by_text("3 passages indexed", exact=False).wait_for(timeout=3000)
     dashboard.locator("#question").fill("What is preserved?")
@@ -133,6 +139,12 @@ with (
     assert (
         dashboard.locator("#results a").first.get_attribute("href").endswith("&t=65s")
     )
+    dashboard.locator("#question").fill("Why?")
+    dashboard.locator("#ask").click()
+    dashboard.locator("#results h3").nth(1).wait_for(timeout=3000)
+    dashboard.locator("#resetChat").click()
+    assert dashboard.locator("#results").inner_text() == ""
+    dashboard.locator("#question").fill("What is preserved?")
     if os.getenv("CAPTURE_STUDY"):
         dashboard.set_viewport_size({"width": 1080, "height": 1000})
         dashboard.screenshot(path=".local/study.png", full_page=True)

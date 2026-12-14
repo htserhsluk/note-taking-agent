@@ -47,3 +47,6 @@ article[data-state=error] p{color:#974221}
 #results .option{display:block;width:100%;text-align:left}
 #results .correct{background:#dfffab;color:#143e30;opacity:1}
 #results .wrong{background:#ffede1;color:#862d16;opacity:1}
+
+#desk select{font:inherit;color:inherit;background:white;border:1px solid #bccdc5;padding:9px;border-radius:9px}
+#results section + strong{display:block;padding-top:16px;border-top:1px solid #bccdc5}

@@ -91,6 +91,15 @@ def test_vector_isolation(monkeypatch):
         assert not study.nearest(scope, ["other"], x)
         study.replace(scope, {"one": [("new", None, x)]})
         assert not study.nearest(scope, ["one"], y)
+        assert study.nearest(scope, ["one"], y, "new") == [("one", "new", None)]
+        study.replace(scope, {"one": [("note", None, x), ("C++", 33, y, 1)]})
+        assert study.nearest(scope, ["one"], x, "C++")[0][1] == "C++"
+        with study.database() as conn:
+            conn.execute(
+                "UPDATE passages SET expires=now()-interval '1 day' WHERE expires IS NOT NULL"
+            )
+        assert not study.nearest(scope, ["one"], y, "C++")
+        assert study.nearest(scope, ["one"], x)
         before = study.revision(scope)
         study.erase(scope)
         with pytest.raises(study.Cleared):
@@ -128,3 +137,111 @@ def test_refresh_empty_page(monkeypatch):
         assert saved == [{"one": []}]
     finally:
         Base.metadata.drop_all(engine)
+
+
+def test_transcript_chunks():
+    chunks = list(study.transcript([[3.7, "Alpha"], [7, "Beta"], [70, "x" * 800]]))
+    assert chunks[0] == ("Alpha Beta", 3)
+    assert "".join(t for t, _ in chunks[1:]) == "x" * 800
+    assert all(ts == 70 and len(t) <= 390 for t, ts in chunks[1:])
+
+
+def test_grounded(monkeypatch):
+    sources = [{"text": "Rotation preserves length.", "seconds": 12}]
+    monkeypatch.setattr(
+        study,
+        "generate",
+        lambda *a: {"answer": "Rotation increases length by 20%.", "sources": [1]},
+    )
+    assert (
+        "20%" not in study.answer("How does rotation affect length?", sources)["answer"]
+    )
+    assert not study.answer("How many planets orbit Mars?", sources)["sources"]
+
+
+def test_history():
+    req = study.Study(
+        **{**body, "query": "Why is that?", "history": ["What is a vector?"]}
+    )
+    assert "vector" in study.context(req)
+    assert "Why" in study.context(req)
+    assert (
+        client.post("/study/index", json={**body, "retention_days": 366}).status_code
+        == 400
+    )
+
+
+def test_screenshot(monkeypatch):
+    from notes import media
+
+    calls = []
+
+    def vision(path, **kw):
+        calls.append(kw)
+        return {"response": "A red triangle. Unfinished", "done_reason": "length"}
+
+    monkeypatch.setattr(media, "local", vision)
+    assert (
+        media.describe("jpeg", "Geometry")
+        == "Vision model: A red triangle. • Lecture: Geometry"
+    )
+    assert calls[0]["images"] == ["jpeg"]
+    assert calls[0]["options"]["num_gpu"] == 0
+    assert calls[0]["keep_alive"] == "1m"
+
+
+def test_quiz(monkeypatch):
+    sources = [
+        {"text": "Rotation preserves length."},
+        {"text": "Gravity attracts masses."},
+        {"text": "Light travels in waves."},
+    ]
+
+    def model(path, **kw):
+        assert "hard" in str(kw)
+        assert kw["format"]["properties"]["questions"]["minItems"] >= 1
+        return {
+            "message": {
+                "content": '{"questions":[{"id":1,"question":"Which transformation preserves distance?","explanation":"Fact 1 provides the reason."},{"id":99,"question":"Invalid?"},{"id":2,"question":"What is shown by option 1?"},{"id":3,"question":"What travels?","explanation":"Choice 2 is correct."}]}'
+            }
+        }
+
+    monkeypatch.setattr(study, "local", model)
+    cards = study.quiz(sources, "hard")
+    assert len(cards) == 1 and cards[0]["answer"] == sources[0]["text"]
+    assert cards[0]["explanation"] == "The lecture provides the reason."
+    assert len(set(cards[0]["options"])) == 3 and cards[0]["explanation"]
+
+
+def test_local_transcript_fallback(monkeypatch):
+    from notes import media
+
+    monkeypatch.setattr(media, "fetch", lambda *a, **kw: {"duration": 301})
+    monkeypatch.setattr(media, "llm", lambda *a, **kw: pytest.fail("Hosted call"))
+
+    def segment(audio, offset, *, offline):
+        assert offline
+        return [{"start": 0.5, "text": "Spoken"}, {"start": 301, "text": "Invalid"}]
+
+    monkeypatch.setattr(media, "audio_segment", segment)
+    assert study.lecture("abcdefghijk") == [("Spoken", 0), ("Spoken", 300)]
+
+
+def test_vision_fallback(monkeypatch):
+    from types import SimpleNamespace
+
+    from notes import media
+
+    warnings = []
+    j = SimpleNamespace(
+        payload={"frames": [{"timestamp_sec": 5, "caption": "Lecture"}]},
+        duration_sec=60,
+        warn=lambda *a: warnings.append(a),
+    )
+    monkeypatch.setenv("FRAMELEAF_VISION", "1")
+    monkeypatch.setattr(media, "download", lambda *a: "video")
+    monkeypatch.setattr(media.visual, "select", lambda *a: (5, b"image"))
+    monkeypatch.setattr(media, "local", lambda *a, **kw: {"response": ""})
+    media.extract(j, None)
+    assert j.payload["frames"][0]["caption"] == "Lecture"
+    assert warnings == [("VISION_UNAVAILABLE", 5)]

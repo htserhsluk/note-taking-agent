@@ -70,3 +70,5 @@ To regenerate the sample screenshots, set `CAPTURE_DEMO=1` and run `python tests
 With `TEST_POSTGRES=1`, `python -m pytest tests/test_study.py` starts an isolated pgvector database for a retrieval and erasure test. Unit tests cover revoked page access, absent evidence and invalid source identifiers. The Chromium test uses simulated replies to exercise the selection, indexing, timestamp links, review, multiple-choice practice and clearing controls.
 
 To check the live models, index a saved lecture and search for a paraphrase of a known fact. Verify the answer and open its source. Try a topic absent from the lecture. Refresh after editing in Notion. Clear the local study data and confirm search no longer returns the excerpt.
+
+Select a transcript retention period and refresh. Find an exact term from the spoken lecture, then ask a follow-up. Confirm that New chat clears the thread. Try each quiz difficulty and check the explanation against its source. Refresh with Notes only and verify transcript-only passages disappear. Generate a fresh video note with a diagram and compare the on-screen description with the screenshot.

@@ -63,6 +63,9 @@ def main():
     parser.add_argument(
         "--rebuild", action="store_true", help="Rebuild images after changes"
     )
+    parser.add_argument(
+        "--no-prewarm", action="store_true", help="Load models on first use"
+    )
     args = parser.parse_args()
     initialize(ROOT)
     if not shutil.which("docker"):
@@ -89,11 +92,29 @@ def main():
     run("up", "-d", "--no-build", "ollama", "local-api")
     ollama = [*cmd, "exec", "-T", "ollama", "ollama"]
     wait(lambda: available([*ollama, "list"]), "Ollama")
-    for model in ("qwen2.5:3b", "all-minilm"):
+    config = json.loads(
+        subprocess.check_output([*cmd, "config", "--format", "json"], cwd=ROOT)
+    )
+    models = ["qwen2.5:3b", "all-minilm"]
+    if config["services"]["worker"]["environment"].get("FRAMELEAF_VISION") == "1":
+        models.append("moondream")
+    for model in models:
         if not available([*ollama, "show", model]):
             subprocess.run([*ollama, "pull", model], cwd=ROOT, check=True)
     run("up", "-d", "--no-build")
     wait(healthy, "Gateway")
+    if not args.no_prewarm:
+        try:
+            run(
+                "exec",
+                "-T",
+                "gateway",
+                "python",
+                "-c",
+                "from notes.ollama import local; local('embed',model='all-minilm',input=['warmup']); local('generate',model='qwen2.5:3b',prompt='',stream=False)",
+            )
+        except subprocess.CalledProcessError:
+            print("Prewarm failed. Models will load on demand.")
     print(
         "Frameleaf is ready at http://127.0.0.1:8000. Open the Chrome extension to connect Notion."
     )
