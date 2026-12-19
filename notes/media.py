@@ -209,7 +209,7 @@ def transcribe(j, s):
         raise Fatal("LIVE_VIDEO")
     j.duration_sec = duration(info.get("duration"))
     j.video_title = info.get("title") or j.video_id
-    s.commit()
+    j.checkpoint(s)
     cues = captions(info)
     if not cues:
         cues = speech(j, s)

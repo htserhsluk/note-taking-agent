@@ -2,6 +2,12 @@
 
 Turn a YouTube lesson into a Notion page from the Chrome player. Each page includes a source link, section headings, bullet notes and captioned frames cut directly from the video. Recorded videos have **no fixed duration cutoff**. Live streams and recordings without a known duration are unsupported.
 
+**1.5.0 · Final feature release** — [Library walkthrough](docs/library.mp4) · [Release notes and architecture](docs/release-1.5.md)
+
+Open the Library to track remaining time, spot stalled work and see how quickly your machine processes lectures. Enable **Completion alerts** for private desktop notifications. The free local profile adjusts the queue to CPU, RAM and available NVIDIA readings.
+
+[![Library with sample processing times and worker capacity](docs/library.png)](docs/library.mp4)
+
 [Watch the 10-second popup demo](docs/demo.mp4) · [Verification guide](docs/verification.md) · [Deployment](docs/deployment.md)
 
 <img src="docs/demo/0.png" alt="Connect Notion in Frameleaf" width="30%"> <img src="docs/demo/3.png" alt="Summarizing one video while another is ready" width="30%"> <img src="docs/demo/6.png" alt="Two completed jobs with links to Notion" width="30%">

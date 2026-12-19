@@ -33,4 +33,16 @@ function callback(href, redirect, state) {
       !url.searchParams.get("code")) throw new Error("Notion sign-in was cancelled or invalid.");
   return url.searchParams.get("code");
 }
-if (typeof module !== "undefined") module.exports = {video,label,callback};
+function completion(before,after) {
+  const done = status=>["COMPLETED","COMPLETED_WITH_WARNINGS"].includes(status);
+  return Boolean(before && after && !done(before.status) && done(after.status));
+}
+
+function remaining(job) {
+  if(job.paused || job.result || job.error || job.retry_at>Date.now()/1000) return "";
+  if(job.stalled) return "No progress for 15+ min · Check the worker";
+  if(!job.eta_seconds) return "";
+  const minutes=Math.ceil(job.eta_seconds/60);
+  return job.eta_seconds<60 ? "Under a minute left" : "About "+minutes+" min left";
+}
+if (typeof module !== "undefined") module.exports = {video,label,callback,completion,remaining};

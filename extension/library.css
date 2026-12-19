@@ -59,3 +59,29 @@ article[data-state=error] p{color:#974221}
 #jobs article[data-state=paused] progress{accent-color:#ac7512}
 #jobs article[data-state=cancelled]{background:#eff3ef}
 @media(max-width:680px){#jobs article{flex-wrap:wrap}#jobs .controls{width:100%;margin-left:30px}}
+
+header strong,.alerts,.panelTitle{display:flex;align-items:center;gap:9px}
+.alerts{font-size:14px;color:white;cursor:pointer}
+main{padding-top:32px}
+#insights{background:#fff;border:1px solid #dce7de;border-radius:18px;padding:20px 24px;margin-top:20px;box-shadow:0 4px 16px #143e3006}
+.panelTitle{justify-content:space-between;flex-wrap:wrap}
+.panelTitle h2{font-size:18px;letter-spacing:-.4px;margin:0}
+#capacity{font-size:12px;color:#234f3b;background:#eaf6df;border-radius:18px;padding:5px 11px}
+.metrics,#resources{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin:16px 0}
+.metrics{padding-bottom:14px;border-bottom:1px solid #e4eae6}
+.metrics span,#resources,#sampleNote{font-size:13px;color:#52675e}
+.metrics strong{display:block;font-size:26px;letter-spacing:-.8px;font-variant-numeric:tabular-nums}
+#resources b{float:right;color:#214f3d}
+#resources meter{width:100%;height:13px}
+#resources meter::-webkit-meter-optimum-value{background:#368764}
+#sampleNote{font-size:12px}
+#jobs .stalled{background:#fff5ec;border-color:#deaf83}
+#jobs .stalled p{color:#903b0e}
+:focus-visible{outline:3px solid #429766;outline-offset:3px}
+@media(max-width:640px){
+  .metrics,#resources{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #insights{padding:16px}.metrics strong{font-size:22px}
+  header div{flex-wrap:wrap}.bar{flex-wrap:wrap}
+  #importer input,#question{flex-basis:100%}
+  header strong{font-size:17px}.alerts{font-size:12px}
+}

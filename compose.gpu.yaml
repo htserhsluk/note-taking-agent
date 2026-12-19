@@ -1,3 +1,7 @@
 services:
   ollama:
     gpus: all
+  relay:
+    gpus: all
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: utility

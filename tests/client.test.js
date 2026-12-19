@@ -88,3 +88,50 @@ test("a delayed poll preserves the control key from resubmission",async()=>{
   await Promise.all([poll,submit]);
   assert.equal(data["job:legacy"].control_key,"key");
 });
+
+test("completion alerts require a fresh terminal transition",()=>{
+  const {completion,remaining}=require("../extension/common.js");
+  const pending={status:"SUMMARIZING"};
+  const done={status:"COMPLETED"};
+  assert.ok(completion(pending,done));
+  assert.ok(completion(pending,{status:"COMPLETED_WITH_WARNINGS"}));
+  assert.ok(!completion(done,done));
+  assert.ok(!completion(pending,{status:"CANCELLED"}));
+  assert.ok(!completion(pending,pending));
+  assert.match(remaining({eta_seconds:125}),/3 min/);
+  assert.match(remaining({stalled:true}),/progress/i);
+  assert.equal(remaining({paused:true,eta_seconds:120}),"");
+});
+
+test("closed Library polls only active jobs and announces without private metadata",async()=>{
+  const sent=[], polls=[];
+  const data={alerts:true,"job:1":{job_id:"1"},"job:2":{paused:true},
+    "job:3":{status:"CANCELLED"},"job:4":{result:{}}};
+  const listener={addListener(){}};
+  let alarm;
+  const context={
+    chrome:{runtime:{onStartup:listener,onInstalled:listener,getURL:path=>path},
+      alarms:{onAlarm:listener,clear:()=>{alarm=null;},create:()=>{alarm=true;},get:()=>alarm},
+      storage:{onChanged:listener},permissions:{onRemoved:listener,contains:async()=>true},
+      notifications:{create:(id,options)=>sent.push(options)}},
+    completion:require("../extension/common.js").completion,trusted:Promise.resolve(),
+    store:{get:async()=>data},updateJob:async msg=>polls.push(msg.id)
+  };
+  require("node:vm").runInNewContext(require("node:fs").readFileSync("extension/alerts.js","utf8"),context);
+  await context.syncAlarm();
+  assert.ok(alarm);
+  await context.checkPending();
+  assert.deepEqual(polls,["1"]);
+  const changes={"job:1":{oldValue:{status:"PUBLISHING"},
+    newValue:{status:"COMPLETED",video_title:"private",control_key:"private"}}};
+  await context.announce(changes);
+  assert.equal(sent.length,1);
+  assert.ok(!JSON.stringify(sent).includes("private"));
+  data.alerts=false;
+  await context.syncAlarm();
+  await context.announce(changes);
+  await context.checkPending();
+  assert.equal(sent.length,1);
+  assert.equal(polls.length,1);
+  assert.equal(alarm,null);
+});

@@ -41,6 +41,25 @@ with (
     batch_state = {"status": "QUEUED"}
 
     def gateway(route):
+        if route.request.url.endswith("/insights"):
+            route.fulfill(
+                json={
+                    "completed": 12,
+                    "failed": 1,
+                    "speed": 3.5,
+                    "median_seconds": 125,
+                    "samples": 12,
+                    "resources": {
+                        "cpu": 34,
+                        "memory": 55,
+                        "gpu": None,
+                        "vram": None,
+                        "capacity": 2,
+                        "slots": 2,
+                    },
+                }
+            )
+            return
         if route.request.url.endswith("/jobs/stale"):
             route.fulfill(
                 status=404,
@@ -153,6 +172,9 @@ with (
     assert popup.locator("#library").count() == 1
     dashboard = ctx.new_page()
     dashboard.goto(origin + "/library.html")
+    dashboard.locator("#speed").get_by_text("3.5×").wait_for(timeout=5000)
+    assert not dashboard.locator("#alerts").is_checked()
+    assert "34%" in dashboard.locator("#resources").inner_text()
     dashboard.locator("#jobs article").nth(1).wait_for(timeout=5000)
     dashboard.locator("#search").fill("abcdefghijk")
     assert dashboard.locator("#jobs article").count() == 1
