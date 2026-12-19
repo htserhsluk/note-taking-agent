@@ -82,9 +82,11 @@ class Job(Base):
         end = next((n for n in PROGRESS.values() if n > start), 100)
         return min(end - 1, start + int((end - start) * fraction))
 
-    def stop_clock(self):
+    def stop_clock(self, *, checkpoint_only=False):
         if self.active_since is not None:
-            self.elapsed = (self.elapsed or 0) + max(0, time() - self.active_since)
+            # A pause discards uncommitted work. The worker may already be gone.
+            end = (self.activity or self.active_since) if checkpoint_only else time()
+            self.elapsed = (self.elapsed or 0) + max(0, end - self.active_since)
             self.active_since = None
 
     def checkpoint(self, s, **changes):

@@ -107,8 +107,7 @@ def run(key, generation):
             j = s.get(Job, key)
             if j and not j.paused and j.generation == generation and j.status in STAGES:
                 # A redelivery proves only the time up to the last checkpoint.
-                if j.active_since is not None and j.activity is not None:
-                    j.elapsed += max(0, j.activity - j.active_since)
+                j.stop_clock(checkpoint_only=True)
                 j.active_since = j.activity = time.time()
                 s.commit()
                 advance(j, s)

@@ -113,16 +113,19 @@ def gpu():
             check=True,
             text=True,
         ).stdout.splitlines()
-        rows = [list(map(int, line.split(","))) for line in values]
-        return max(row[0] for row in rows), max(round(100 * r[1] / r[2]) for r in rows)
-    except (
-        IndexError,
-        ValueError,
-        OSError,
-        subprocess.SubprocessError,
-        ZeroDivisionError,
-    ):
+    except (OSError, subprocess.SubprocessError, ValueError):
         return None, None
+    utilization, memory = [], []
+    for line in values:
+        fields = [field.strip() for field in line.split(",")]
+        if len(fields) != 3:
+            continue
+        busy, used, total = fields
+        if busy.isdecimal() and int(busy) <= 100:
+            utilization.append(int(busy))
+        if used.isdecimal() and total.isdecimal() and 0 < int(total) >= int(used):
+            memory.append(round(100 * int(used) / int(total)))
+    return max(utilization, default=None), max(memory, default=None)
 
 
 def sample(previous):

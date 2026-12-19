@@ -123,3 +123,40 @@ def test_redelivery_preserves_time_until_last_checkpoint(monkeypatch):
     worker.run("retry", 0)
     with Session() as s:
         assert 57 <= s.get(Job, "retry").elapsed < 70
+
+
+def test_shared_gateway_does_not_read_history(monkeypatch):
+    monkeypatch.delenv("FRAMELEAF_INSIGHTS")
+    monkeypatch.setattr(insights, "history", lambda s: pytest.fail("shared history"))
+    with Session.begin() as s:
+        s.add(job("shared", status="TRANSCRIBING", duration_sec=120))
+    assert TestClient(app).get("/jobs/shared").json()["eta_seconds"] is None
+
+
+def test_partial_gpu_data(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        insights.subprocess,
+        "run",
+        lambda *a, **k: SimpleNamespace(stdout="N/A, 990, 1000\n62, N/A, 500\n"),
+    )
+    assert insights.gpu() == (62, 99)
+
+
+def test_crash_before_pause():
+    from notes.api import sign
+
+    with Session.begin() as s:
+        s.add(
+            job(
+                "clock", status="SUMMARIZING", elapsed=7, active_since=100, activity=150
+            )
+        )
+    client = TestClient(app)
+    for action in ("pause", "resume"):
+        result = client.post(
+            "/jobs/clock/control",
+            json={"action": action, "control_key": sign("control:clock")},
+        )
+        assert result.json()["elapsed_seconds"] == 57

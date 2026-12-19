@@ -10,7 +10,7 @@ Median time measures active worker seconds for timed completions with a known du
 
 Progress follows stage boundaries at 0%, 10%, 35%, 68% and 88%, with measured audio, section, frame and upload counts inside stages. The ETA starts with historical speed. From 35% onward it weights the current run more heavily as progress increases. It estimates remaining processing time, excluding time waiting for a worker. A first run can show a percentage before a time estimate. A long transcription or slow provider can change the estimate substantially.
 
-Choose **Stalled** for dispatched jobs without a checkpoint or stage update in 15 minutes. Pauses, queued work awaiting dispatch and scheduled backoff are excluded. A long operation can trigger the warning. Inspect worker health and recent logs before intervening. The warning never replays a publication. A redelivery preserves measured time through the last checkpoint and excludes the unknown interval after it.
+Choose **Stalled** for dispatched jobs without a checkpoint or stage update in 15 minutes. Pauses, queued work awaiting dispatch and scheduled backoff are excluded. A long operation can trigger the warning. Inspect worker health and recent logs before intervening. The warning never replays a publication. Pausing or redelivering a stage preserves measured time through the last checkpoint and excludes the unknown interval after it.
 
 ## System layout
 
@@ -58,7 +58,7 @@ At CPU or RAM ≥90%, GPU ≥95% or GPU memory ≥92%, the relay admits at most 
 
 ## Privacy and reliability review
 
-- Keep the free gateway on loopback. Its aggregate endpoint is unauthenticated, spans the gateway and returns no titles, tokens, job IDs or note contents. The HTTP response disables caching. Leaving the free overlay off disables this route by default.
+- Keep the free gateway on loopback. Its aggregate endpoint is unauthenticated, spans the gateway and returns no titles, tokens, job IDs or note contents. The HTTP response disables caching. Leaving the free overlay off disables this route and cross-job ETA history by default.
 - Completion alerts start off. Enabling them requests [optional Chrome permission](https://developer.chrome.com/docs/extensions/reference/api/permissions). A [Chrome alarm](https://developer.chrome.com/docs/extensions/reference/api/alarms) checks unfinished, unpaused jobs in groups of five about once a minute while Chrome runs. Sleeping devices can delay checks. Turning alerts off clears the alarm. [Notifications](https://developer.chrome.com/docs/extensions/reference/api/notifications) omit titles, links and credentials. Chrome and OS settings control delivery.
 - Job polling uses the existing extension worker and per-job locks. Controls still require the saved key. Monitoring adds no third-party collection service. The deployment guide explains checkpoint retention and credentials. This review covered the release changes and automated regressions. It does not certify public multi-user hosting.
 

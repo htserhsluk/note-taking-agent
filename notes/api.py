@@ -226,7 +226,7 @@ def control(key: str, body: Control):
         if body.action in {"prioritize", "normal"}:
             j.priority = int(body.action == "prioritize")
         elif body.action == "cancel":
-            j.stop_clock()
+            j.stop_clock(checkpoint_only=True)
             j.generation += 1
             j.status = "CANCELLED"
             j.error = {"code": "CANCELLED"}
@@ -236,7 +236,7 @@ def control(key: str, body: Control):
             j.token = ""
             j.due = j.retry_at = j.recovery = None
         elif body.action == "pause" and not j.paused:
-            j.stop_clock()
+            j.stop_clock(checkpoint_only=True)
             j.generation += 1
             j.paused = True
             j.due = None
@@ -267,7 +267,10 @@ def lookup(key, results):
         if not results:
             rate = (
                 insights.history(s)[1]
-                if j.status in STAGES and j.duration_sec and not j.paused
+                if os.getenv("FRAMELEAF_INSIGHTS") == "1"
+                and j.status in STAGES
+                and j.duration_sec
+                and not j.paused
                 else None
             )
             return {**details(j), **insights.timing(j, time.time(), rate)}
