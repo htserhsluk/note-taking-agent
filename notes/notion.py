@@ -169,6 +169,8 @@ def publish(j, s):
                 j.warn("FRAME_UPLOAD_FAILED", frame["timestamp_sec"])
                 continue
             count += 1
+            j.units, j.total = count, len(p["frames"])
+            s.commit()
         title = j.video_title[:300]
         body = {
             "parent": parent,

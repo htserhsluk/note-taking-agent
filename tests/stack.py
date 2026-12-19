@@ -78,6 +78,43 @@ def outcome(key, expected):
         )
 
 
+def queue_controls():
+    jobs = http(
+        "/jobs/batch",
+        {
+            "videos": ["hold0000001", "hold0000002", "third000003"],
+            "notion_token": "fixture",
+            "notion_parent_id": str(uuid.uuid4()),
+        },
+    )["jobs"]
+
+    def control(job, action):
+        return http(
+            "/jobs/" + job["job_id"] + "/control",
+            {"action": action, "control_key": job["control_key"]},
+        )
+
+    # Pause and cancel while the workers are inside a provider call.
+    a, b, c = jobs
+    try:
+        for item in (a, b):
+            wait(lambda item=item: redis("get", "waiting:" + item["job_id"]))
+        assert control(a, "pause")["paused"]
+        assert control(b, "cancel")["status"] == "CANCELLED"
+        assert control(c, "prioritize")["priority"] == 1
+    finally:
+        for item in (a, b):
+            redis("rpush", "release:" + item["job_id"], "go", "go")
+    assert not control(a, "resume")["paused"]
+    outcome(a["job_id"], "COMPLETED")
+    outcome(c["job_id"], "COMPLETED")
+    outcome(b["job_id"], "CANCELLED")
+    assert not redis(
+        "get", "posted:" + hashlib.sha256(b["job_id"].encode()).hexdigest()[:16]
+    )
+    print("In-flight pause, resume, priority and cancellation passed", flush=True)
+
+
 if __name__ == "__main__":
     assert http("/healthz") == {"status": "ok"}
     redis("del", "limited", "requests")
@@ -101,6 +138,7 @@ if __name__ == "__main__":
         outcome(k, "COMPLETED")
     for k, status in edge:
         outcome(k, status)
+    queue_controls()
     times = list(map(float, redis("lrange", "requests", "0", "-1").splitlines()))
     assert len(times) >= 10 and min(b - a for a, b in pairwise(times)) > 0.45, times
     queues = command(

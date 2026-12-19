@@ -453,3 +453,45 @@ def test_shifted_frame_uses_actual_cue(monkeypatch):
 def test_no_false_positive_on_negation(monkeypatch, speech, vision):
     monkeypatch.setattr(media, "local", lambda *a, **kw: {"response": vision})
     assert media.describe("jpeg", speech) == speech
+
+
+def test_frame_checkpoint_resume(monkeypatch):
+    from test_visual import slide
+
+    j = job()
+    j.status = "EXTRACTING_FRAMES"
+    j.payload = {
+        "frames": [{"timestamp_sec": i, "caption": "slide"} for i in (1, 2, 3)]
+    }
+    monkeypatch.setattr(media, "download", lambda *a: "movie")
+    calls = []
+
+    def capture(path, ts):
+        calls.append(ts)
+        if ts == 3 and calls.count(3) == 1:
+            raise Retry("LOST")
+        return slide(str(ts))
+
+    monkeypatch.setattr(media, "capture", capture)
+    with pytest.raises(Retry):
+        media.extract(j, Session())
+    assert j.units >= 1 and 68 < j.progress < 88
+    media.extract(j, Session())
+    assert calls.count(1) == 1 and len(j.payload["frames"]) == 3
+    assert "captured" not in j.payload
+
+
+def test_section_progress(monkeypatch):
+    j = job()
+    j.status = "SUMMARIZING"
+    j.payload = {"cues": [[1, "a" * 9000], [2, "b" * 9000]]}
+
+    def ask(part):
+        if part[0][0] == 2:
+            raise Retry("STOP")
+        return {"heading": "Done", "bullets": ["hello"], "frames": []}
+
+    monkeypatch.setattr(media, "ask", ask)
+    with pytest.raises(Retry):
+        media.summarize(j, Session())
+    assert j.units == 1 and j.total == 2 and 35 < j.progress < 68

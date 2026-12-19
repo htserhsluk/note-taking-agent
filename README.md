@@ -22,7 +22,7 @@ The free profile runs transcription and synthesis locally. Leave the model setti
 
 ## Use the library
 
-Open **Frameleaf → Library** in Chrome. The dashboard shares the popup's local history and Notion connection. Keep the tab open while submitting a playlist. Once jobs are queued, workers continue with the tab closed.
+Open **Frameleaf → Library** in Chrome. The dashboard shares the popup's local history and Notion connection. **Queue selected** submits up to 50 videos in one request. Once the queue confirmation appears you can close the Library or Chrome. Leave Docker running while the jobs process.
 
 - **Note style** in Settings applies to new videos and playlist submissions. Choose concise notes, a detailed explanation, revision questions or interview practice. Save the setting before submitting.
 - **Playlist preview** accepts a public YouTube link with a playlist ID. Check the titles, deselect any videos to skip and queue the selection. Use **Next 50** for the next group. Retrying a failed job uses the current settings.
@@ -30,6 +30,17 @@ Open **Frameleaf → Library** in Chrome. The dashboard shares the popup's local
 - **Export** reads the latest text and captions from the top-level blocks of up to 20 selected Notion pages using the current connection. Choose Markdown for one document, ZIP for separate Markdown files, or **Print / PDF** and select Save as PDF. Images stay in Notion. The export includes the source and page links. Clearing finished jobs also removes their library entries from this browser.
 
 For upgrades from an earlier version, wait for pending jobs to finish, run `python tools/start.py --rebuild` and reload Frameleaf at `chrome://extensions`. Refresh open YouTube tabs. Database migrations run during startup. Existing jobs without a reuse key remain in history but cannot be matched automatically.
+
+## Manage the queue
+
+Open **Library** to see each job's current stage. The percentage estimates overall progress using stage weights. Counts show seconds of audio transcribed, sections summarized, frame candidates processed or images uploaded. Caption retrieval, downloads and individual model calls can take time between updates.
+
+- **Pause** keeps completed checkpoints. **Resume** restarts from the last saved checkpoint. A provider call already in progress may finish and its unfinished unit may run again. Temporary audio or video may need downloading again.
+- **Prioritize** moves the job ahead of other waiting work at the next available worker slot. **Normal priority** restores the usual order. Running calls continue and rate limits still apply.
+- **Cancel** discards the job's saved work and credential after confirmation. Controls lock when publishing starts to protect a possible Notion write.
+- **Interrupted** means the extension job exhausted automatic retries with recoverable work before publishing. Fix the connection and choose **Resume** or cancel the job to discard it. Failed jobs without checkpoints and terminal failures use **Retry** to make a fresh submission.
+
+Filter by **Paused** to find both manually paused and interrupted work. Paused jobs retain their checkpoint and encrypted Notion credential until resumed or cancelled. Cancel unwanted jobs before removing the extension. Existing jobs from earlier releases lack a browser control key. Re-submitting a matching active job retrieves it.
 
 ## Study a lecture
 
@@ -89,6 +100,8 @@ The gateway at `http://127.0.0.1:8000` returns immediately after recording a job
 | MAX_ATTEMPTS, BACKOFF_SECONDS, MAX_BACKOFF | 5 attempts per stage. Delays of 2, 4, 8 and 16 seconds, capped at 30. Longer provider Retry-After delays take precedence. |
 
 The [gateway](http://127.0.0.1:8000/docs) accepts jobs at `POST /jobs`. Status and outcomes are at `GET /jobs/{id}` and `GET /jobs/{id}/results`. The extension submits jobs and polls status for progress and links. The results endpoint is also available to API clients.
+
+`POST /jobs/batch` accepts the same options and token as `POST /jobs`, with a `videos` array of 1–50 YouTube IDs instead of `youtube_url`. Duplicate IDs are collapsed in input order. The transaction stores the whole batch or none. Both submission routes return a private `control_key` with each job. Send it and an `action` of `pause`, `resume`, `prioritize`, `normal` or `cancel` to `POST /jobs/{id}/control`. Polling never returns the key. Set `recover` to true to enable automatic pausing after retry exhaustion for checkpointed work, as Chrome does.
 
 ## Operations
 

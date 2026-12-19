@@ -353,6 +353,7 @@ def summarize(j, s):
                 j.warn("DUPLICATE_FRAME", ts)
             else:
                 frames = frames + [{"timestamp_sec": ts, "caption": caption.strip()}]
+        j.units, j.total = len(sections), len(parts)
         j.checkpoint(s, sections=sections, frames=frames, requested=requested)
 
 
@@ -464,8 +465,16 @@ def extract(j, s):
         except (OSError, subprocess.SubprocessError):
             path = None
         vision = os.getenv("FRAMELEAF_VISION") == "1"
-        good = []
+        good = list(j.payload.get("captured", []))
         seen = []
+        for saved in good:
+            jpeg = base64.b64decode(saved["jpeg"])
+            visual.select(
+                lambda _, image=jpeg: image,
+                saved["timestamp_sec"],
+                j.duration_sec,
+                seen,
+            )
         frames = sorted(frames, key=lambda f: f["timestamp_sec"])
         if len(frames) > 40:
             # Preserve coverage from the opening through the final section.
@@ -493,8 +502,16 @@ def extract(j, s):
                     vision = False
                     j.warn("VISION_UNAVAILABLE", target["timestamp_sec"])
 
-            for frame in frames:
+            start = j.payload.get("frame_cursor", 0)
+
+            def save(cursor):
+                if s is not None:
+                    j.units, j.total = cursor, len(frames)
+                    j.checkpoint(s, captured=good.copy(), frame_cursor=cursor)
+
+            for i, frame in enumerate(frames[start:], start):
                 ts = frame["timestamp_sec"]
+                selected = None
                 try:
                     if path is None:
                         raise ValueError
@@ -503,25 +520,37 @@ def extract(j, s):
                     )
                     if selected is None:
                         j.warn("LOW_QUALITY_OR_DUPLICATE", ts)
-                        continue
-                    actual, image = selected
-                    jpeg = base64.b64encode(image).decode()
-                    finish()
-                    pending = None
-                    context = frame_context(cues, actual, frame["caption"])
-                    target = {
-                        **frame,
-                        "caption": context,
-                        "timestamp_sec": actual,
-                        "jpeg": jpeg,
-                    }
-                    good.append(target)
-                    if vision:
-                        pending = target, pool.submit(describe, jpeg, context)
                 except (ValueError, OSError, subprocess.SubprocessError):
                     j.warn("FRAME_EXTRACTION_FAILED", ts)
-            finish()
+                if pending is not None:
+                    finish()
+                    pending = None
+                    save(i)
+                if selected is None:
+                    save(i + 1)
+                    continue
+                actual, image = selected
+                jpeg = base64.b64encode(image).decode()
+                context = frame_context(cues, actual, frame["caption"])
+                target = {
+                    **frame,
+                    "caption": context,
+                    "timestamp_sec": actual,
+                    "jpeg": jpeg,
+                }
+                good.append(target)
+                if vision:
+                    pending = target, pool.submit(describe, jpeg, context)
+                else:
+                    save(i + 1)
+            if pending is not None:
+                finish()
+                save(len(frames))
         j.payload = {
-            **j.payload,
+            **{
+                k: v
+                for k, v in j.payload.items()
+                if k not in ("frame_cursor", "captured")
+            },
             "frames": sorted(good, key=lambda f: f["timestamp_sec"]),
         }

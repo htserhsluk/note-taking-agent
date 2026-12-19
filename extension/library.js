@@ -3,7 +3,8 @@ const selected = new Set();
 let jobs = [];
 let signature;
 let pageStart = 1;
-const state = j => j.result ? "ready" : j.error ? "error" : "active";
+const state = j => j.result ? "ready" : j.status==="CANCELLED" ? "cancelled" :
+  j.error ? "error" : j.paused ? "paused" : "active";
 const notice = message => { el("notice").textContent = message; };
 
 function add(parent,tag,text) {
@@ -24,6 +25,23 @@ function updateSelection() {
   for (const id of ["markdown","pdf","zip"]) el(id).disabled = !selected.size;
 }
 
+function queueControls(card,job) {
+  const controls=add(card,"aside");
+  controls.className="controls";
+  const command=(text,action)=>{
+    const button=add(controls,"button",text);
+    button.onclick=()=>act(button,async()=>{
+      if(action==="cancel" && !confirm("Cancel this job and discard its saved progress?")) return;
+      await request({type:"control",id:job.job_id,action});
+      await load();
+      notice(action==="cancel"?"Cancelled. Any request already running may finish.":"Queue updated.");
+    });
+  };
+  command(job.paused?"Resume":"Pause",job.paused?"resume":"pause");
+  command(job.priority?"Normal priority":"Prioritize",job.priority?"normal":"prioritize");
+  command("Cancel","cancel");
+}
+
 function render() {
   const search = el("search").value.toLowerCase().trim();
   const filter = el("filter").value;
@@ -32,7 +50,7 @@ function render() {
   const saved = jobs.filter(j=>j.result);
   const minutes = Math.round(saved.reduce((n,j)=>n+(j.duration_sec||0),0)/60);
   el("stats").textContent = saved.length+" saved  ·  "+minutes+" minutes of video  ·  "+
-    jobs.filter(j=>state(j)==="active").length+" in progress";
+    jobs.filter(j=>state(j)==="active").length+" in progress  ·  "+jobs.filter(j=>j.paused).length+" paused";
   const list = el("jobs");
   list.replaceChildren();
   if (!visible.length) add(list,"p",jobs.length ? "No matching videos." : "Click Take Notes on YouTube or add a playlist to begin.");
@@ -58,15 +76,29 @@ function render() {
     add(info,"strong",title);
     const details = [label(job),job.style || "concise"];
     if (job.result) details.push(job.result.frames_published+" frames");
-    if (state(job)==="active") details.push((job.progress||0)+"%");
+    const pending=["active","paused"].includes(state(job));
+    if (pending) details.push((job.progress||0)+"%");
+    if (pending && job.priority) details.push("High priority");
+    if (pending && job.total) {
+      const unit={TRANSCRIBING:"seconds",SUMMARIZING:"sections",EXTRACTING_FRAMES:"frames",PUBLISHING:"uploads"};
+      details.push(job.units+" / "+job.total+" "+unit[job.status]);
+    }
     add(info,"p",details.join("  ·  "));
+    if(pending){
+      const progress=add(info,"progress");
+      progress.max=100;
+      progress.value=job.progress||0;
+      progress.setAttribute("aria-label",title+" progress");
+      if(job.recovery) add(info,"p","Saved progress · "+job.recovery+". Resume to retry.");
+      if(job.status!=="PUBLISHING" && job.control_key) queueControls(card,job);
+    }
     if (job.result) {
       const link=add(card,"a","Open in Notion ↗");
       link.href=job.result.notion_page_url;
       link.target="_blank";
       link.rel="noopener noreferrer";
     }
-    if (job.error) {
+    if (state(job)==="error") {
       const retry=add(card,"button","Retry");
       retry.onclick=()=>act(retry,async()=>{
         await request({type:"submit",id:job.video_id});
@@ -80,7 +112,7 @@ function render() {
 async function load() {
   const data = await chrome.storage.local.get(null);
   jobs = Object.entries(data).filter(([key])=>key.startsWith("job:"))
-    .map(([,j])=>j).sort((a,b)=>b.created-a.created);
+    .map(([,j])=>j).sort((a,b)=>Number(!!b.priority && state(b)==="active")-Number(!!a.priority && state(a)==="active") || b.created-a.created);
   const next=JSON.stringify(jobs);
   if (next===signature) return;
   signature=next;
@@ -94,7 +126,7 @@ async function load() {
 async function poll() {
   try {
     await load();
-    const pending=jobs.filter(j=>state(j)==="active");
+    const pending=jobs.filter(j=>state(j)==="active" || j.paused);
     let failure;
     for (let i=0;i<pending.length;i+=5) {
       const results=await Promise.allSettled(pending.slice(i,i+5).map(j=>request({type:"poll",id:j.job_id})));
@@ -144,16 +176,10 @@ async function preview(start) {
 async function queue() {
   const checked=[...el("choices").querySelectorAll("input:checked")];
   if (!checked.length) return notice("Select at least one video.");
-  let count=0;
-  let reused=0;
-  for (const box of checked) {
-    const response=await request({type:"submit",id:box.value});
-    if (response.reused) reused++;
-    else count++;
-    box.checked=false;
-    notice((count+reused)+" of "+checked.length+" submitted. Keep this tab open.");
-  }
-  notice(count+" video"+(count===1?"":"s")+" queued"+(reused?" · "+reused+" reused":""));
+  const {count,reused}=await request({type:"batch",videos:checked.map(box=>box.value)});
+  for(const box of checked) box.checked=false;
+  const fresh=count-reused;
+  notice(fresh+" video"+(fresh===1?"":"s")+" queued"+(reused?" · "+reused+" reused":"")+". You can close this tab.");
   await load();
 }
 

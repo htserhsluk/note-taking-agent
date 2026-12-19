@@ -36,3 +36,10 @@ The optional transcript setting re-fetches a lecture and stores timed excerpts b
 ## Local models
 
 The launcher pulls Moondream (about 1.7 GB) for screenshot descriptions. Vision uses four CPU threads and unloads after one idle minute to leave GPU memory available. The launcher preloads Qwen and all-minilm. Use `python tools/start.py --no-prewarm` to defer loading. Add `FRAMELEAF_VISION=0` to `.env` to skip the vision model. Set `OLLAMA_MAX_LOADED_MODELS` (default 2), `OLLAMA_KEEP_ALIVE` (10m) and `OLLAMA_GPU_OVERHEAD` (536870912 bytes reserved) to tune memory use. Restart with the launcher after edits. On low-memory GPUs try one loaded model, or use `--cpu`. Switching models can slow concurrent jobs.
+
+
+## Queue operations
+
+Version 1.4 adds migration 003. Upgrade the gateway, relay and workers together after draining active jobs. The relay keeps waiting stages in PostgreSQL and defaults to two in-flight stages. Set `QUEUE_SLOTS` on the relay to the number of available worker processes when changing the deployment size. Run a single relay for this dispatch limit.
+
+Chrome stores the per-job control key in trusted local storage. Treat it as a credential. The server checks it using the existing token encryption key. A pause or cancellation increments the delivery generation, so a worker with an older generation cannot overwrite that decision. Publishing is locked because Notion may have accepted a request before a response arrives. Paused work, including interrupted jobs, keeps plaintext checkpoints in PostgreSQL and an encrypted token. Disconnecting Chrome does not cancel jobs.

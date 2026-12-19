@@ -1,8 +1,10 @@
+import math
 import os
 from time import time
+from typing import ClassVar
 
 from cryptography.fernet import Fernet
-from sqlalchemy import JSON, Column, Float, Integer, String, create_engine
+from sqlalchemy import JSON, Boolean, Column, Float, Integer, String, create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -54,7 +56,33 @@ class Job(Base):
     retry_at = Column(Float)
     finished = Column(Float)
 
+    paused = Column(Boolean, nullable=False, default=False)
+    recover = Column(Boolean, nullable=False, default=False)
+    recovery = Column(String)
+    priority = Column(Integer, nullable=False, default=0)
+    units = Column(Integer, nullable=False, default=0)
+    total = Column(Integer, nullable=False, default=0)
+
+    # Pause and cancellation invalidate writes from an earlier delivery, including
+    # a checkpoint committed after the request returned.
+    __mapper_args__: ClassVar = {
+        "version_id_col": generation,
+        "version_id_generator": False,
+    }
+
+    @property
+    def progress(self):
+        if self.status not in STAGES:
+            return 100
+        start = PROGRESS[self.status]
+        fraction = self.units / self.total if self.total else 0
+        end = next((n for n in PROGRESS.values() if n > start), 100)
+        return min(end - 1, start + int((end - start) * fraction))
+
     def checkpoint(self, s, **changes):
+        if "audio_offset" in changes and self.duration_sec:
+            self.total = math.ceil(self.duration_sec)
+            self.units = min(changes["audio_offset"], self.total)
         self.payload = {**self.payload, **changes}
         s.commit()
 
