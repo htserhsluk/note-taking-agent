@@ -59,7 +59,7 @@ def advance(j, s):
         j.attempts += 1
         if (
             j.recover
-            and isinstance(exc, Retry)
+            and not isinstance(exc, Fatal)
             and j.attempts >= limit
             and j.status != "PUBLISHING"
             and (
@@ -70,6 +70,8 @@ def advance(j, s):
         ):
             j.paused = True
             j.recovery = code
+            if isinstance(exc, Retry) and exc.delay > 0:
+                j.retry_at = now() + exc.delay
             j.due = None
         elif isinstance(exc, Fatal) or j.attempts >= limit:
             j.error = {"code": code, "stage": j.status}

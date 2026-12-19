@@ -191,7 +191,11 @@ def test_publish_is_locked():
         assert control(key, action).status_code == 409
 
 
-def test_checkpoint_recovery(monkeypatch):
+@pytest.mark.parametrize(
+    ("failure", "code"),
+    [(Retry("NETWORK"), "NETWORK"), (ValueError("bad response"), "PROCESSING_ERROR")],
+)
+def test_checkpoint_recovery(monkeypatch, failure, code):
     job = client.post("/jobs", json={**data, "recover": True}).json()
     key = job["job_id"]
     worker.run(key, 0)
@@ -199,13 +203,13 @@ def test_checkpoint_recovery(monkeypatch):
     def fail(j, s):
         j.duration_sec = 600
         j.checkpoint(s, audio_offset=300, audio_cues=[[0, "hello"]])
-        raise Retry("NETWORK")
+        raise failure
 
     monkeypatch.setattr(worker, "perform", fail)
     for i in range(1, 4):
         worker.run(key, i)
     out = client.get("/jobs/" + key).json()
-    assert out["paused"] and out["recovery"] == "NETWORK" and 10 < out["progress"] < 35
+    assert out["paused"] and out["recovery"] == code and 10 < out["progress"] < 35
     assert not control(job, "resume").json()["paused"]
     with Session() as s:
         j = s.get(Job, key)
@@ -246,3 +250,34 @@ def test_poll_does_not_read_checkpoint_blobs():
         )
     finally:
         event.remove(engine, "before_cursor_execute", capture)
+
+
+def test_active_job_can_opt_into_recovery():
+    key = submit()
+    assert client.post("/jobs", json={**data, "recover": True}).json()["job_id"] == key
+    assert submit() == key
+    with Session() as s:
+        assert s.get(Job, key).recover
+
+
+def test_recovery_respects_provider_deadline(monkeypatch):
+    import time
+
+    job = client.post("/jobs", json={**data, "recover": True}).json()
+    key = job["job_id"]
+    with Session.begin() as s:
+        j = s.get(Job, key)
+        j.status = "SUMMARIZING"
+        j.payload = {"cues": [[0, "topic"]]}
+        j.attempts = worker.limit - 1
+
+    def limited(*a):
+        raise Retry("LLM_RATE_LIMIT", 3600)
+
+    monkeypatch.setattr(worker, "perform", limited)
+    earliest = time.time() + 3600
+    worker.run(key, 0)
+    assert control(job, "resume").json()["retry_at"] >= earliest
+    with Session() as s:
+        assert s.get(Job, key).due >= earliest
+    assert not worker.dispatch()

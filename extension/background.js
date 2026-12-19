@@ -41,6 +41,15 @@ async function account() {
   pending ??= authorize(auth?.refresh_token).finally(()=>{pending=null;});
   return pending;
 }
+// Serialize local writes only. Network requests for unrelated jobs stay parallel.
+async function saveJobs(jobs,style) {
+  return navigator.locks.request("queue-storage",async()=>{
+    const created=Date.now();
+    await store.set(Object.fromEntries(jobs.map((job,i)=>[
+      "job:"+job.job_id,{...job,style,created:created-i}
+    ])));
+  });
+}
 async function handle(msg,sender) {
   await trusted;
   const library=sender.url===chrome.runtime.getURL("library.html");
@@ -52,7 +61,7 @@ async function handle(msg,sender) {
       youtube_url:"https://www.youtube.com/watch?v="+msg.id,
       style,recover:true,regenerate:!!regenerate,notion_token:auth.access_token,notion_parent_id:parent || undefined
     });
-    await store.set({["job:"+job.job_id]:{...job,style,created:Date.now()}});
+    await saveJobs([job],style);
     return {ok:true,reused:job.reused};
   }
   if (library && msg.type==="batch") {
@@ -62,10 +71,7 @@ async function handle(msg,sender) {
       videos:msg.videos,style,recover:true,regenerate:!!regenerate,
       notion_token:auth.access_token,notion_parent_id:parent || undefined
     });
-    const created=Date.now();
-    await store.set(Object.fromEntries(jobs.map((job,i)=>[
-      "job:"+job.job_id,{...job,style,created:created-i}
-    ])));
+    await saveJobs(jobs,style);
     return {count:jobs.length,reused:jobs.filter(j=>j.reused).length};
   }
   if (library && msg.type==="preview")
@@ -89,16 +95,20 @@ async function handle(msg,sender) {
   if (msg.type==="connect") {await account(); return {ok:true};}
   if (msg.type==="poll" || (library && msg.type==="control")) {
     return navigator.locks.request("queue:"+msg.id,async()=>{
-    const key="job:"+msg.id;
-    const saved=(await store.get(key))[key];
-    if (!saved) return {};
-    const path="/jobs/"+encodeURIComponent(msg.id);
-    const status=msg.type==="control"
-      ? await request(path+"/control",{action:msg.action,control_key:saved.control_key})
-      : await request(path);
-    const job={...saved,...status};
-    await store.set({[key]:job});
-    return {job};
+      const key="job:"+msg.id;
+      const saved=(await store.get(key))[key];
+      if (!saved) return {};
+      const path="/jobs/"+encodeURIComponent(msg.id);
+      const status=msg.type==="control"
+        ? await request(path+"/control",{action:msg.action,control_key:saved.control_key})
+        : await request(path);
+      return navigator.locks.request("queue-storage",async()=>{
+        const latest=(await store.get(key))[key];
+        if (!latest) return {};
+        const job={...latest,...status};
+        await store.set({[key]:job});
+        return {job};
+      });
     });
   }
   throw new Error("Unsupported action.");

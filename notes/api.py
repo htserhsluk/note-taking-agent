@@ -177,12 +177,15 @@ def enqueue(body, videos):
                     Job.reuse_key == fingerprint,
                     Job.status.not_in(["CANCELLED", "FAILED", "DEAD_LETTERED"]),
                 )
+                .with_for_update()
                 .order_by(Job.created.desc())
                 .limit(1)
             )
             reused = bool(
                 j and (j.status in STAGES or (j.result and not body.regenerate))
             )
+            if reused and j.status in STAGES and body.recover:
+                j.recover = True
             if not reused:
                 j = Job(
                     id=str(uuid4()),

@@ -51,3 +51,40 @@ test("queue controls distinguish paused, interrupted and cancelled jobs",()=>{
   assert.match(label({status:"SUMMARIZING",paused:true,recovery:"NETWORK"}),/Interrupted/);
   assert.match(label({status:"CANCELLED"}),/Cancelled/);
 });
+
+test("a delayed poll preserves the control key from resubmission",async()=>{
+  const vm=require("node:vm");
+  const fs=require("node:fs");
+  const data={"job:legacy":{job_id:"legacy"},auth:{access_token:"test"}};
+  const store={
+    setAccessLevel:async()=>{},
+    get:async()=>structuredClone(data),
+    set:async patch=>Object.assign(data,patch)
+  };
+  let release,started;
+  const waiting=new Promise(resolve=>{started=resolve;});
+  const delayed=new Promise(resolve=>{release=resolve;});
+  const locks=new Map();
+  const context={
+    chrome:{storage:{local:store},runtime:{getURL:x=>x,onMessage:{addListener(){}}}},
+    navigator:{locks:{request(name,fn){
+      const task=(locks.get(name)||Promise.resolve()).then(fn);
+      locks.set(name,task);
+      return task;
+    }}},
+    importScripts(){}, API:"", AbortSignal,
+    fetch:async path=>{
+      if(path==="/jobs/legacy"){started();await delayed;}
+      return {ok:true,json:async()=>path==="/jobs/legacy"?{status:"QUEUED"}:{job_id:"legacy",control_key:"key",reused:true}};
+    }
+  };
+  vm.runInNewContext(fs.readFileSync(require.resolve("../extension/background.js"),"utf8"),context);
+  const sender={url:"library.html"};
+  const poll=context.handle({type:"poll",id:"legacy"},sender);
+  await waiting;
+  const submit=context.handle({type:"submit",id:"abcdefghijk"},sender);
+  await new Promise(resolve=>setImmediate(resolve));
+  release();
+  await Promise.all([poll,submit]);
+  assert.equal(data["job:legacy"].control_key,"key");
+});
