@@ -54,8 +54,11 @@ class Job(Base):
     created = Column(Float, default=time)
     due = Column(Float, default=time, index=True)
     retry_at = Column(Float)
-    finished = Column(Float)
+    finished = Column(Float, index=True)
 
+    activity = Column(Float)
+    active_since = Column(Float)
+    elapsed = Column(Float, default=0, nullable=False)
     paused = Column(Boolean, nullable=False, default=False)
     recover = Column(Boolean, nullable=False, default=False)
     recovery = Column(String)
@@ -79,7 +82,13 @@ class Job(Base):
         end = next((n for n in PROGRESS.values() if n > start), 100)
         return min(end - 1, start + int((end - start) * fraction))
 
+    def stop_clock(self):
+        if self.active_since is not None:
+            self.elapsed = (self.elapsed or 0) + max(0, time() - self.active_since)
+            self.active_since = None
+
     def checkpoint(self, s, **changes):
+        self.activity = time()
         if "audio_offset" in changes and self.duration_sec:
             self.total = math.ceil(self.duration_sec)
             self.units = min(changes["audio_offset"], self.total)

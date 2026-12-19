@@ -18,7 +18,7 @@ from redis import Redis
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import defer
 
-from . import study
+from . import insights, study
 from .library import router
 from .store import STAGES, Job, Session, cipher
 from .study import router as study_router
@@ -226,6 +226,7 @@ def control(key: str, body: Control):
         if body.action in {"prioritize", "normal"}:
             j.priority = int(body.action == "prioritize")
         elif body.action == "cancel":
+            j.stop_clock()
             j.generation += 1
             j.status = "CANCELLED"
             j.error = {"code": "CANCELLED"}
@@ -235,6 +236,7 @@ def control(key: str, body: Control):
             j.token = ""
             j.due = j.retry_at = j.recovery = None
         elif body.action == "pause" and not j.paused:
+            j.stop_clock()
             j.generation += 1
             j.paused = True
             j.due = None
@@ -244,8 +246,9 @@ def control(key: str, body: Control):
             if j.recovery:
                 j.attempts = 0
                 j.recovery = None
+            j.activity = time.time()
             j.due = max(time.time(), j.retry_at or 0)
-        return details(j)
+        return {**details(j), **insights.timing(j, time.time(), None)}
 
 
 def lookup(key, results):
@@ -262,7 +265,12 @@ def lookup(key, results):
             "result": j.result,
         }
         if not results:
-            return details(j)
+            rate = (
+                insights.history(s)[1]
+                if j.status in STAGES and j.duration_sec and not j.paused
+                else None
+            )
+            return {**details(j), **insights.timing(j, time.time(), rate)}
         return out
 
 
@@ -274,6 +282,16 @@ def status(key: str):
 @app.get("/jobs/{key}/results")
 def results(key: str):
     return lookup(key, True)
+
+
+@app.get("/insights")
+def dashboard(response: Response):
+    if os.getenv("FRAMELEAF_INSIGHTS") != "1":
+        return error("DISABLED", "Local monitoring is disabled.", 404)
+    response.headers["Cache-Control"] = "no-store"
+    with Session() as s:
+        stats, _ = insights.history(s)
+    return {**stats, "resources": insights.snapshot()}
 
 
 @app.get("/healthz")

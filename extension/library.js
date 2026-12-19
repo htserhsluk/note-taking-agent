@@ -45,7 +45,7 @@ function queueControls(card,job) {
 function render() {
   const search = el("search").value.toLowerCase().trim();
   const filter = el("filter").value;
-  const visible = jobs.filter(j => (filter==="all" || state(j)===filter) &&
+  const visible = jobs.filter(j => (filter==="all" || state(j)===filter || (filter==="stalled" && j.stalled && !j.paused)) &&
     [j.video_title,j.video_id].join(" ").toLowerCase().includes(search));
   const saved = jobs.filter(j=>j.result);
   const minutes = Math.round(saved.reduce((n,j)=>n+(j.duration_sec||0),0)/60);
@@ -78,6 +78,8 @@ function render() {
     if (job.result) details.push(job.result.frames_published+" frames");
     const pending=["active","paused"].includes(state(job));
     if (pending) details.push((job.progress||0)+"%");
+    if (pending && remaining(job)) details.push(remaining(job));
+    if (pending && job.stalled && !job.paused) card.classList.add("stalled");
     if (pending && job.priority) details.push("High priority");
     if (pending && job.total) {
       const unit={TRANSCRIBING:"seconds",SUMMARIZING:"sections",EXTRACTING_FRAMES:"frames",PUBLISHING:"uploads"};

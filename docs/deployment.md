@@ -43,3 +43,9 @@ The launcher pulls Moondream (about 1.7 GB) for screenshot descriptions. Vision 
 Version 1.4 adds migration 003. Upgrade the gateway, relay and workers together after draining active jobs. The relay keeps waiting stages in PostgreSQL and defaults to two in-flight stages. Set `QUEUE_SLOTS` on the relay to the number of available worker processes when changing the deployment size. Run a single relay for this dispatch limit.
 
 Chrome stores the per-job control key in trusted local storage. Treat it as a credential. The server checks it using the existing token encryption key. A pause or cancellation increments the delivery generation, so a worker with an older generation cannot overwrite that decision. Publishing is locked because Notion may have accepted a request before a response arrives. Paused work, including interrupted jobs, keeps plaintext checkpoints in PostgreSQL and an encrypted token. Disconnecting Chrome does not cancel jobs.
+
+## Upgrade to 1.5
+
+Finish or cancel active jobs before upgrading. Keep the existing volumes, encryption key and OAuth configuration. Back up PostgreSQL before applying migration 004. Run `python tools/start.py --rebuild` and reload Frameleaf under `chrome://extensions`. Refresh open YouTube tabs. Check `/healthz` and open the Library. Previous jobs have no recorded worker time and remain outside speed calculations.
+
+Use the free overlay only for a trusted personal machine. It enables aggregate monitoring on the gateway and adaptive dispatch on the relay. Leave `FRAMELEAF_INSIGHTS` unset for shared services. [Read the monitoring and privacy guide](release-1.5.md) before distributing a build.

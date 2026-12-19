@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session as DbSession
 from sqlalchemy.orm import load_only
 from sqlalchemy.orm.exc import StaleDataError
 
+from . import insights
 from .store import STAGES, Fatal, Job, Retry, Session, engine
 
 logger = logging.getLogger(__name__)
@@ -88,6 +89,8 @@ def advance(j, s):
         j.finished = now()
         if j.status != "DEAD_LETTERED":
             j.due = None
+    j.stop_clock()
+    j.activity = now()
     j.generation += 1
     s.commit()
 
@@ -103,6 +106,11 @@ def run(key, generation):
         try:
             j = s.get(Job, key)
             if j and not j.paused and j.generation == generation and j.status in STAGES:
+                # A redelivery proves only the time up to the last checkpoint.
+                if j.active_since is not None and j.activity is not None:
+                    j.elapsed += max(0, j.activity - j.active_since)
+                j.active_since = j.activity = time.time()
+                s.commit()
                 advance(j, s)
         except StaleDataError:
             # A control request won the race. Its newer generation owns the job.
@@ -127,7 +135,7 @@ def stage(self, key, generation):
         raise Reject(type(exc).__name__, requeue=True) from None
 
 
-def dispatch():
+def dispatch(capacity=None):
     with Session.begin() as s:
         # Keep waiting jobs in Postgres so reprioritization still works when
         # both workers are occupied. RabbitMQ owns only the in-flight stages.
@@ -138,7 +146,7 @@ def dispatch():
         )
         allowed = (
             ["DEAD_LETTERED"]
-            if active >= max(1, int(os.getenv("QUEUE_SLOTS", "2")))
+            if active >= (capacity or insights.slots())
             else [*STAGES, "DEAD_LETTERED"]
         )
         j = s.scalar(
@@ -162,15 +170,17 @@ def dispatch():
                 "notes.inspect", args=[j.id, j.video_id, j.error], queue="dead"
             )
         else:
+            j.activity = time.time()
             stage.apply_async(args=[j.id, j.generation], queue="stages")
         j.due = None
         return True
 
 
 if __name__ == "__main__":
+    monitor = insights.Monitor()
     while True:
         try:
-            if not dispatch():
+            if not dispatch(monitor.concurrency()):
                 time.sleep(0.2)
         except Exception as exc:  # noqa: BLE001 - Keep the outbox alive during service restarts.
             logger.error("Outbox unavailable: %s", type(exc).__name__)

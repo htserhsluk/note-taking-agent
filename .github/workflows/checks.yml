@@ -21,6 +21,7 @@ jobs:
           pip install -r requirements-dev.txt
           python -m playwright install --with-deps chromium
       - run: TEST_POSTGRES=1 python -m pytest -q
+      - run: python -m tools.benchmark
       - run: node --test tests/client.test.js
       - run: python tests/browser.py
       - run: python tools/package.py

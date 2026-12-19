@@ -170,7 +170,7 @@ def publish(j, s):
                 continue
             count += 1
             j.units, j.total = count, len(p["frames"])
-            s.commit()
+            j.checkpoint(s)
         title = j.video_title[:300]
         body = {
             "parent": parent,

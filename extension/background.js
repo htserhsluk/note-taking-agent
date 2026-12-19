@@ -74,6 +74,13 @@ async function handle(msg,sender) {
     await saveJobs(jobs,style);
     return {count:jobs.length,reused:jobs.filter(j=>j.reused).length};
   }
+  if (library && msg.type==="insights") return request("/insights");
+  if (library && msg.type==="alerts") {
+    const enabled=!!msg.enabled && await chrome.permissions.contains({permissions:["notifications"]});
+    await store.set({alerts:enabled});
+    await syncAlarm();
+    return {enabled};
+  }
   if (library && msg.type==="preview")
     return request("/playlist?key="+encodeURIComponent(msg.key)+"&start="+msg.start);
   if (library && msg.type==="export") {
@@ -94,26 +101,31 @@ async function handle(msg,sender) {
   if (!library && sender.url !== chrome.runtime.getURL("popup.html")) throw new Error("Unsupported action.");
   if (msg.type==="connect") {await account(); return {ok:true};}
   if (msg.type==="poll" || (library && msg.type==="control")) {
-    return navigator.locks.request("queue:"+msg.id,async()=>{
-      const key="job:"+msg.id;
-      const saved=(await store.get(key))[key];
-      if (!saved) return {};
-      const path="/jobs/"+encodeURIComponent(msg.id);
-      const status=msg.type==="control"
-        ? await request(path+"/control",{action:msg.action,control_key:saved.control_key})
-        : await request(path);
-      return navigator.locks.request("queue-storage",async()=>{
-        const latest=(await store.get(key))[key];
-        if (!latest) return {};
-        const job={...latest,...status};
-        await store.set({[key]:job});
-        return {job};
-      });
-    });
+    return updateJob(msg);
   }
   throw new Error("Unsupported action.");
+}
+async function updateJob(msg){
+  return navigator.locks.request("queue:"+msg.id,async()=>{
+    const key="job:"+msg.id;
+    const saved=(await store.get(key))[key];
+    if (!saved) return {};
+    const path="/jobs/"+encodeURIComponent(msg.id);
+    const status=msg.type==="control"
+      ? await request(path+"/control",{action:msg.action,control_key:saved.control_key})
+      : await request(path);
+    return navigator.locks.request("queue-storage",async()=>{
+      const latest=(await store.get(key))[key];
+      if (!latest) return {};
+      const job={...latest,...status};
+      await store.set({[key]:job});
+      return {job};
+    });
+  });
 }
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
   handle(msg,sender).then(reply).catch(err=>reply({error:err.message}));
   return true;
 });
+
+importScripts("alerts.js");

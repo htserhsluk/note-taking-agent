@@ -1,6 +1,10 @@
 services:
+  relay:
+    environment:
+      FRAMELEAF_INSIGHTS: "1"
   gateway:
     environment:
+      FRAMELEAF_INSIGHTS: "1"
       STUDY_DB: postgresql://study:local@study-db/study
   study-db:
     image: pgvector/pgvector:pg16
