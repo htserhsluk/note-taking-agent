@@ -42,3 +42,10 @@ footer{background:#eef3ed}
 #regenerate{width:auto;margin-right:6px;accent-color:#194837}
 
 #style{margin:0 0 14px 12px;padding:6px;border-radius:6px}#panel label{display:block}#settings{margin-left:0}
+
+.powerRow{display:flex;align-items:center;justify-content:space-between;padding:10px 20px;background:white;border-bottom:1px solid #dfe7e0}
+#power{display:flex;align-items:center;gap:9px;font-size:13px;padding:4px 0 4px 8px}
+#power::after{content:"";width:36px;height:20px;border-radius:20px;background:radial-gradient(circle at 10px 10px,white 7px,transparent 8px) #687770}
+#power[aria-checked=true]::after{background:radial-gradient(circle at 26px 10px,white 7px,transparent 8px) #196443}
+#offMessage{padding:16px 20px;margin:0}
+body.off main,body.off #panel,body.off #account,body.off header button{display:none}

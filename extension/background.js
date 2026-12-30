@@ -52,6 +52,9 @@ async function saveJobs(jobs,style) {
 }
 async function handle(msg,sender) {
   await trusted;
+  const {enabled=true}=await store.get("enabled");
+  if(msg.type==="power") return {enabled};
+  if(!enabled) throw new Error("Frameleaf is off. Turn it on from the toolbar.");
   const library=sender.url===chrome.runtime.getURL("library.html");
   if (msg.type === "submit") {
     if ((!library && sender.origin !== "https://www.youtube.com") || !/^[\w-]{11}$/.test(msg.id)) throw new Error("Refresh YouTube.");

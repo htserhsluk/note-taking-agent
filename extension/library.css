@@ -85,3 +85,6 @@ main{padding-top:32px}
   #importer input,#question{flex-basis:100%}
   header strong{font-size:17px}.alerts{font-size:12px}
 }
+
+#offMessage{max-width:900px;margin:32px auto;padding:20px;background:white;border-radius:12px}
+body.off main,body.off .alerts{display:none}

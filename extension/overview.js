@@ -45,7 +45,7 @@ function showInsights(data){
 }
 
 async function refreshOverview(){
-  try {showInsights(await request({type:"insights"}));}
+  try {if(!document.body.classList.contains("off")) showInsights(await request({type:"insights"}));}
   catch {el("insights").hidden=true;}
   finally {setTimeout(refreshOverview,15000);}
 }

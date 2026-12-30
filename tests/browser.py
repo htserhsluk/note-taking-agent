@@ -153,6 +153,38 @@ with (
     popup.locator("#connect").wait_for()
     popup.evaluate("chrome.storage.local.set({auth:{access_token:'test'}})")
     page.goto("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+    power = popup.get_by_role("switch", name="Frameleaf")
+    popup.locator("#power[aria-checked=true]").wait_for(timeout=3000)
+    assert power.get_attribute("aria-checked") == "true"
+    take = page.get_by_text("Take Notes")
+    take.wait_for(timeout=4000)
+    open_library = ctx.new_page()
+    open_library.goto(origin + "/library.html")
+    open_library.locator("#insights").wait_for()
+    power.click()
+    take.wait_for(state="detached", timeout=3000)
+    open_library.locator("#offMessage").wait_for(timeout=3000)
+    popup.reload()
+    popup.locator("#power[aria-checked=false]").wait_for(timeout=3000)
+    assert not popup.locator("main").is_visible()
+    other = ctx.new_page()
+    other.goto(page.url)
+    assert (
+        "off"
+        in (
+            open_library.evaluate(
+                """async()=> (await chrome.runtime.sendMessage({type:"batch",videos:["abcdefghijk"]})).error"""
+            )
+        ).lower()
+    )
+    assert not calls and other.get_by_text("Take Notes").count() == 0
+    power.press("Space")
+    take.wait_for(timeout=3000)
+    other.get_by_text("Take Notes").wait_for(timeout=3000)
+    open_library.locator("main").wait_for(timeout=3000)
+    assert take.count() == 1
+    other.close()
+    open_library.close()
     for key in ("dQw4w9WgXcQ", "abcdefghijk"):
         page.evaluate(
             "id=>{history.pushState({},'', '/watch?v='+id);document.dispatchEvent(new Event('yt-navigate-finish'))}",

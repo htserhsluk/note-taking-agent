@@ -95,8 +95,30 @@ el("connect").onclick=async()=>{
   try {await message({type:"connect"});el("notice").textContent="";await render();}
   catch(e){notify(e);}
 };
+const power=el("power");
+function displayPower(enabled){
+  power.setAttribute("aria-checked",String(enabled));
+  power.textContent=enabled?"On":"Off";
+  document.body.classList.toggle("off",!enabled);
+  el("offMessage").hidden=enabled;
+  if(!enabled) el("panel").hidden=true;
+  el("notice").textContent="";
+}
+power.onclick=async()=>{
+  power.disabled=true;
+  try {
+    const enabled=power.getAttribute("aria-checked")!=="true";
+    await local.set({enabled});
+    displayPower(enabled);
+  } catch(e){notify(e);}
+  finally {power.disabled=false;}
+};
+chrome.storage.onChanged.addListener((changes,area)=>{
+  if(area==="local" && changes.enabled) displayPower(changes.enabled.newValue!==false);
+});
 async function poll(){
   try {
+    if(document.body.classList.contains("off")) return;
     const jobs=await render();
     await Promise.all(jobs.filter(j=>!j.result&&!j.error).map(j=>message({type:"poll",id:j.job_id})));
     if(el("notice").textContent.startsWith("Gateway offline"))el("notice").textContent="";
@@ -104,4 +126,8 @@ async function poll(){
   } catch(e){notify(e);}
   finally {setTimeout(poll,2200);}
 }
-poll();
+local.get("enabled").then(({enabled})=>{
+  displayPower(enabled!==false);
+  power.disabled=false;
+  poll();
+}).catch(notify);

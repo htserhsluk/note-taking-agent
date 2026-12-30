@@ -2,7 +2,7 @@
 
 Turn a YouTube lesson into a Notion page from the Chrome player. Each page includes a source link, section headings, bullet notes and captioned frames cut directly from the video. Recorded videos have **no fixed duration cutoff**. Live streams and recordings without a known duration are unsupported.
 
-**1.5.0 · Final feature release** — [Library walkthrough](docs/library.mp4) · [Release notes and architecture](docs/release-1.5.md)
+**1.5.1 · Popup on/off switch** — [Library walkthrough](docs/library.mp4) · [Release notes and architecture](docs/release-1.5.md)
 
 Open the Library to track remaining time, spot stalled work and see how quickly your machine processes lectures. Enable **Completion alerts** for private desktop notifications. The free local profile adjusts the queue to CPU, RAM and available NVIDIA readings.
 
@@ -13,6 +13,12 @@ Open the Library to track remaining time, spot stalled work and see how quickly 
 <img src="docs/demo/0.png" alt="Connect Notion in Frameleaf" width="30%"> <img src="docs/demo/3.png" alt="Summarizing one video while another is ready" width="30%"> <img src="docs/demo/6.png" alt="Two completed jobs with links to Notion" width="30%">
 
 The demo captures the actual extension with sample job responses and accelerated timing.
+
+## Turn Frameleaf on or off
+
+Click the Frameleaf toolbar icon and use **Extension status**. Off removes Take Notes from open YouTube players, blocks new submissions and pauses the Library, polling and completion alerts. Queued jobs keep running on the server. Your notes, Notion connection and alert preference stay saved. Switch back on in the same popup. The setting persists across Chrome restarts and defaults to On.
+
+After upgrading the unpacked extension, reload it once in Chrome and refresh existing YouTube tabs. Subsequent toggles take effect without a refresh.
 
 ## Run locally for free
 
