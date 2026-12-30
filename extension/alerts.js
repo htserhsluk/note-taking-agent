@@ -3,7 +3,8 @@ const alarmName="frameleaf-completions";
 
 async function syncAlarm(){
   await trusted;
-  const {alerts}=await store.get("alerts");
+  const {alerts,enabled}=await store.get(["alerts","enabled"]);
+  if(enabled===false) return chrome.alarms.clear(alarmName);
   if(!alerts || !await chrome.permissions.contains({permissions:["notifications"]})){
     await chrome.alarms.clear(alarmName);
     if(alerts) await store.set({alerts:false});
@@ -17,7 +18,7 @@ async function syncAlarm(){
 async function checkPending(){
   await trusted;
   const data=await store.get(null);
-  if(!data.alerts) return;
+  if(!data.alerts || data.enabled===false) return;
   const jobs=Object.entries(data).filter(([key,j])=>
     key.startsWith("job:") && !j.result && !j.error && !j.paused && j.status!=="CANCELLED");
   for(let i=0;i<jobs.length;i+=5){
@@ -29,7 +30,9 @@ async function checkPending(){
 async function announce(changes){
   const finished=Object.entries(changes).filter(([key,change])=>
     key.startsWith("job:") && completion(change.oldValue,change.newValue));
-  if(!finished.length || !(await store.get("alerts")).alerts) return;
+  if(!finished.length) return;
+  const {alerts,enabled}=await store.get(["alerts","enabled"]);
+  if(!alerts || enabled===false) return;
   if(!await chrome.permissions.contains({permissions:["notifications"]})) return;
   for(const [key] of finished){
     await chrome.notifications.create(key,{
@@ -46,5 +49,13 @@ chrome.alarms.onAlarm.addListener(alarm=>{
   if(alarm.name===alarmName) checkPending().catch(()=>{});
 });
 chrome.storage.onChanged.addListener((changes,area)=>{
-  if(area==="local") announce(changes).catch(()=>{});
+  if(area!=="local") return;
+  if(changes.enabled){
+    syncAlarm().catch(()=>{});
+    // Only our YouTube content scripts receive this signal. Never expose local storage.
+    chrome.tabs.query({}).then(tabs=>Promise.allSettled(tabs.map(tab=>
+      chrome.tabs.sendMessage(tab.id,{type:"powerChanged"})
+    ))).catch(()=>{});
+  }
+  announce(changes).catch(()=>{});
 });

@@ -125,8 +125,16 @@ async function load() {
   render();
 }
 
+function showPower(enabled){
+  document.body.classList.toggle("off",!enabled);
+  el("offMessage").hidden=enabled;
+}
+chrome.storage.onChanged.addListener((changes,area)=>{
+  if(area==="local" && changes.enabled) showPower(changes.enabled.newValue!==false);
+});
 async function poll() {
   try {
+    if(document.body.classList.contains("off")) return;
     await load();
     const pending=jobs.filter(j=>state(j)==="active" || j.paused);
     let failure;
@@ -220,4 +228,7 @@ el("preview").onclick=()=>act(el("preview"),()=>preview(1));
 el("next").onclick=()=>act(el("next"),()=>preview(pageStart+50));
 el("queue").onclick=()=>act(el("queue"),queue);
 for (const id of ["markdown","pdf","zip"]) el(id).onclick=()=>act(el(id),()=>download(id));
-poll();
+chrome.storage.local.get("enabled").then(({enabled})=>{
+  showPower(enabled!==false);
+  poll();
+});

@@ -127,6 +127,17 @@ test("closed Library polls only active jobs and announces without private metada
   await context.announce(changes);
   assert.equal(sent.length,1);
   assert.ok(!JSON.stringify(sent).includes("private"));
+  data.enabled=false;
+  await context.syncAlarm();
+  await context.checkPending();
+  await context.announce(changes);
+  assert.equal(alarm,null);
+  assert.equal(data.alerts,true);
+  assert.equal(polls.length,1);
+  assert.equal(sent.length,1);
+  data.enabled=true;
+  await context.syncAlarm();
+  assert.ok(alarm);
   data.alerts=false;
   await context.syncAlarm();
   await context.announce(changes);

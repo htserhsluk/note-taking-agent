@@ -22,6 +22,21 @@ function mount() {
   const controls = document.querySelector("#movie_player .ytp-right-controls");
   if (controls && button.parentElement !== controls) controls.prepend(button);
 }
-document.addEventListener("yt-navigate-finish",mount);
-new MutationObserver(mount).observe(document.body,{childList:true,subtree:true});
-mount();
+const observer=new MutationObserver(mount);
+let revision=0;
+async function refreshPower(){
+  const current=++revision;
+  const reply=await chrome.runtime.sendMessage({type:"power"}).catch(()=>null);
+  if(current!==revision) return;
+  observer.disconnect();
+  document.removeEventListener("yt-navigate-finish",mount);
+  if(!reply?.enabled) return button.remove();
+  document.addEventListener("yt-navigate-finish",mount);
+  observer.observe(document.body,{childList:true,subtree:true});
+  mount();
+}
+chrome.runtime.onMessage.addListener(msg=>{
+  if(msg.type==="powerChanged") refreshPower();
+});
+window.addEventListener("pageshow",event=>{if(event.persisted) refreshPower();});
+refreshPower();
