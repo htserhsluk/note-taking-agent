@@ -1,0 +1,72 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Frameleaf · Interactive demo</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#172332;font:15px/1.5 system-ui,sans-serif}main{max-width:1160px;width:92%;margin:0 auto 40px}header,.row,footer{display:flex;align-items:center;gap:12px;justify-content:space-between}header{height:78px;border-bottom:1px solid #17233224}header b{letter-spacing:-.4px;font-size:17px}header i{display:inline-grid;place-items:center;background:var(--ink);color:white;border-radius:11px;width:36px;height:36px;margin-right:8px;font-style:normal}a{color:var(--ink);font-weight:650;text-underline-offset:4px}h1{font-size:clamp(32px,4.5vw,52px);letter-spacing:-.055em;line-height:1.1;margin:9px 0}h2{font-size:21px;letter-spacing:-.6px;margin:0}p{color:#526070;margin:8px 0 20px}small,.label{font: bold 11px/1.4 ui-monospace,monospace;text-transform:uppercase;letter-spacing:1.1px;color:var(--ink)}.label{margin-top:32px}.grid{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(310px,1fr);gap:20px;align-items:start}section{background:white;border:1px solid #18274120;border-radius:20px;overflow:hidden;box-shadow:0 6px 18px #17233206}.pad{padding:23px}button,select,input{font:inherit;color:inherit;max-width:100%;accent-color:var(--ink)}button,select{cursor:pointer;background:white;border:1px solid #ccd4dd;border-radius:10px;font-weight:600;padding:10px 14px}button:hover{filter:brightness(.95)}button:disabled{opacity:.55;cursor:default}.action{background:var(--ink);color:white;border:none;width:100%;padding:14px;margin-top:15px}label{display:block;font-size:13px;font-weight:650;margin:16px 0 6px}select,input{width:100%}.item{padding:13px 0;border-top:1px solid #e3e7ed;font-size:14px}footer{align-items:start;margin-top:24px;color:#536374;font-size:13px}footer span{max-width:830px}footer a{white-space:nowrap}.note{font-size:13px;color:#556273}.pill{border-radius:20px;padding:5px 10px;background:var(--bg);color:var(--ink);font-size:12px;font-weight:650}
+@media(max-width:800px){.grid{grid-template-columns:1fr}.pad{padding:16px}header{font-size:13px;height:66px}header b{font-size:14px}footer{display:block}footer a{display:block;margin-top:10px}.label{margin-top:22px}}
+body{--ink:#226349;--bg:#edf5ec}.grid{grid-template-columns:minmax(260px,1fr) minmax(0,1.8fr)}.lesson{display:block;width:100%;text-align:left;margin-top:12px;padding:13px}.lesson.active{background:#e2f4e8;border-color:var(--ink)}.lesson span{display:block;font-size:12px;font-weight:500;color:#506455;margin-top:4px}.board{background:#123c32;color:white;padding:26px;background-image:radial-gradient(#ffffff20 1px,transparent 1px);background-size:15px 15px}.board small{color:#aef1c8}.formula{font:italic clamp(23px,4vw,35px) Georgia;letter-spacing:.4px;margin:20px 0 6px}.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0}.tabs button{padding:8px 12px;font-size:14px}.active.tab{background:var(--ink);color:white}#find{border:1px solid #cbd6cf;padding:10px;border-radius:8px}#body button{font-size:14px;margin:7px 0}#body p{margin:4px 0 10px}#body .stamp{color:var(--ink);font:600 13px monospace;margin:0 8px 0 0;padding:5px 7px}.answer{width:100%;text-align:left}.good{background:#d2f4dd}.wrong{background:#ffe6df}#feedback{margin:10px 0}#caption{font-size:14px;color:#dbede2}#stage{margin-top:12px} @media(max-width:800px){.grid{grid-template-columns:1fr}.lesson{margin-top:7px;padding:8px}.board{padding:18px}}
+</style><main><header><b><i>✳</i> Frameleaf</b><a href="https://github.com/htserhsluk/note-taking-agent">GitHub ↗</a></header>
+<div class="label">Interactive demo · Sample lectures</div><h1>From lecture to study notes</h1>
+<p>Pick a sample lecture, explore timestamped notes and check your understanding with a quiz.</p>
+<div class="grid"><section class="pad"><div class="row"><h2>Library</h2><span class="pill">3 lessons</span></div><div id="library"></div>
+<button id="save" class="action">Download notes (.md)</button><div id="stage" class="note">Prewritten examples. No sign-in or video upload required.</div></section>
+<section><div class="board"><small id="stamp"></small><div class="formula" id="formula"></div><div id="caption"></div></div>
+<div class="pad"><h2 id="title"></h2><div class="tabs" id="tabs"><button class="tab">Notes</button><button class="tab">Flashcards</button><button class="tab">Quiz</button></div><div id="body"></div></div></section></div>
+<footer><span>This browser preview uses sample material for the three lectures in the project's demo script. Timestamps select illustrated excerpts. The Chrome extension, AI processing and Notion export run separately.</span><a href="https://github.com/htserhsluk/note-taking-agent/blob/main/tools/demo.py">Sample workflow ↗</a></footer>
+<script>
+const lessons=[
+['Understanding gradient descent',[
+ ['00:18','What does a gradient tell us?','The gradient points toward the steepest local increase of the loss. Moving against it can lower the loss.','g = ∇L(w)'],
+ ['03:20','How do weights change?','Subtract the gradient multiplied by the learning rate. A positive slope means moving left on a one-dimensional graph.','w′ = w − ηg'],
+ ['07:45','Why tune the learning rate?','A large step can overshoot a minimum. A small step may require many more iterations.','η = 0.01']],
+ 'If w is 5, the gradient is 2 and the learning rate is 0.1, what is the next weight?',['5.2','4.8','3.0'],1,'Subtract 0.1 × 2 from 5 to get 4.8.',1],
+['Backpropagation by example',[
+ ['00:35','What happens in a forward pass?','Compute intermediate values in order, then calculate the loss from the final prediction.','z = wx + b'],
+ ['02:40','How does the chain rule help?','Multiply the local derivatives along a path to carry the loss gradient back through a layer.','dL/dw = (dL/dz)(dz/dw)'],
+ ['06:15','What if a weight affects two paths?','Add the gradient contributions from both paths before updating the shared weight.','g = g₁ + g₂']],
+ 'If dL/dz is 3 and dz/dw is 4 along one path, what is dL/dw?',['12','7','0.75'],0,'The chain rule multiplies the two derivatives.',1],
+['Linear regression from scratch',[
+ ['00:12','What does a linear model predict?','The slope controls how much the prediction changes per unit of input. The intercept is the prediction at zero.','ŷ = wx + b'],
+ ['04:05','What is a residual?','Subtract the predicted value from the observed value. A positive residual means the model predicted too little.','r = y − ŷ'],
+ ['08:30','How does mean squared error work?','Square each residual and average the results. Squaring prevents positive and negative errors from cancelling.','MSE = Σ r² / n']],
+ 'What is the mean squared error for residuals of 2 and −2?',['0','2','4'],2,'Both squared residuals are 4, so their average is 4.',2]]
+const el=id=>document.getElementById(id),body=el('body')
+let lesson,card
+function seek(i){
+ const [time,name,desc,formula]=lesson[1][i]
+ el('stamp').textContent=time+'  /  Sample excerpt';el('formula').textContent=formula;el('caption').textContent=name
+}
+function choose(n){
+ lesson=lessons[n];card=0
+ Array.from(el('library').children).forEach((b,i)=>b.classList.toggle('active',i===n))
+ el('title').textContent=lesson[0];seek(0);show(0)
+}
+function show(n){
+ Array.from(el('tabs').children).forEach((b,i)=>b.classList.toggle('active',i===n))
+ if(n===0){
+  body.innerHTML='<label for="find">Search this lecture</label><input type="search" id="find" placeholder="Search notes"><div id="notes" style="margin-top:14px"></div>'
+  el('find').oninput=()=>{
+   const term=el('find').value.trim().toLowerCase()
+   el('notes').innerHTML=lesson[1].map(([time,name,desc],i)=>[name,desc].join(' ').toLowerCase().includes(term)?'<div class="item"><button class="stamp" data-i="'+i+'">'+time+'</button><b>'+name+'</b><p>'+desc+'</p></div>':'').join('')||'No matching excerpts.'
+   for(const b of el('notes').querySelectorAll('button'))b.onclick=()=>seek(+b.dataset.i)
+  };el('find').oninput()
+ }else if(n===1){
+  seek(card);body.innerHTML='<small>Card '+(card+1)+' / 3</small><h3>'+lesson[1][card][1]+'</h3><p id="answer" hidden>'+lesson[1][card][2]+'</p><div class="row"><button id="reveal">Show answer</button><button id="next">Next card →</button></div>'
+  el('reveal').onclick=()=>{el('answer').hidden=false;el('reveal').disabled=true}
+  el('next').onclick=()=>{card=(card+1)%3;show(1)}
+ }else{
+  body.innerHTML='<h3>'+lesson[2]+'</h3>'+lesson[3].map(x=>'<button class="answer">'+x+'</button>').join('')+'<div role="status" id="feedback"></div>'
+  body.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{
+   const ok=i===lesson[4];b.classList.add(ok?'good':'wrong');b.disabled=true
+   el('feedback').textContent=ok?'Correct. '+lesson[5]:'Try again. Review the excerpt at '+lesson[1][lesson[6]][0]+'.';seek(lesson[6])
+   if(ok)for(const other of body.querySelectorAll('button'))other.disabled=true
+  })
+ }
+}
+lessons.forEach((l,i)=>{const b=document.createElement('button');b.className='lesson';b.innerHTML=l[0]+'<span>3 excerpts · 3 cards · 1 quiz</span>';b.onclick=()=>choose(i);el('library').append(b)})
+Array.from(el('tabs').children).forEach((b,i)=>b.onclick=()=>show(i))
+el('save').onclick=()=>{
+ const a=document.createElement('a');a.download='frameleaf-notes.md'
+ const text='# '+lesson[0]+'\n\n'+lesson[1].map(([time,name,desc,formula])=>'## '+time+' '+name+'\n\n'+desc+'\n\n'+formula).join('\n\n')
+ a.href=URL.createObjectURL(new Blob([text],{type:'text/markdown'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+}
+choose(0)
+</script></main></html>
